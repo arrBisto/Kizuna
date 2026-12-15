@@ -58,6 +58,36 @@ enum class NeonAccentPreset(val label: String, val primary: Color, val secondary
     CRIMSON_OVERDRIVE("Crimson", Color(0xFFFF3B30), Color(0xFFFF2D55))
 }
 
+enum class ReasoningEffort(
+    val label: String,
+    val shortTag: String,
+    val description: String,
+    val tokenLimit: Int,
+    val systemHint: String
+) {
+    LOW("Fast", "LOW", "Instant S1 replies with minimal overhead.", 256, "Respond directly and concisely."),
+    MEDIUM("Balanced", "MED", "Steady reasoning for everyday coding & chat.", 512, "Think briefly and give clear, accurate answers."),
+    HIGH("Deep", "HIGH", "Multi-step S2·ECC verification before answering.", 1024, "Reason step-by-step and double-check edge cases."),
+    MAX("Exhaustive", "MAX", "Maximum depth, proofs, audits & thorough checks.", 2048, "Think deeply, verify assumptions, and cover all edge cases.")
+}
+
+enum class ModelBucket(val label: String) {
+    ONLINE("Online"),
+    OFFLINE("Offline"),
+    UNCENSORED_ONLINE("Uncensored Online"),
+    UNCENSORED_OFFLINE("Uncensored Offline")
+}
+
+data class ChatModelChoice(
+    val id: String,
+    val name: String,
+    val detail: String,
+    val bucket: ModelBucket,
+    val isOnline: Boolean,
+    val isUncensored: Boolean,
+    val onlineConfigId: String? = null
+)
+
 data class ChatMessage(
     val id: Long,
     val role: String, // user | assistant | system
@@ -147,6 +177,23 @@ data class KizunaUiState(
     val wizardStage: String = "Ready to provision KIZUNA v3.2",
     val wizardDetail: String = "Grant permissions once to seed assets, Debian workspace & 9-domain RAG.",
     val accentPreset: NeonAccentPreset = NeonAccentPreset.CYBER_CYAN,
+    val customPrimaryArgb: Long? = null,
+    val customSecondaryArgb: Long? = null,
+    val glassOpacity: Float = 0.62f,
+    val glowIntensity: Float = 0.72f,
+    val auroraIntensity: Float = 0.24f,
+    val showBackdropGrid: Boolean = true,
+    val compactChatMode: Boolean = false,
+    val showModeBadges: Boolean = true,
+    val temperature: Float = 0.70f,
+    val maxOutputTokens: Int = 768,
+    val contextWindow: Int = 2048,
+    val allowUncensoredModels: Boolean = true,
+    val autoSpeakReplies: Boolean = false,
+    val keepScreenAwake: Boolean = true,
+    val selectedChatModelId: String = "offline_gemma4_e4b",
+    val selectedChatModelLabel: String = "Gemma 4 E4B",
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM,
     val telemetry: TelemetrySnapshot = TelemetrySnapshot(),
     val chatMessages: List<ChatMessage> = emptyList(),
     val chatGenerating: Boolean = false,
@@ -221,6 +268,30 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         KizunaUiState(
             setupComplete = prefs.getBoolean("setup_complete", false),
             route = KizunaRoute.SPLASH,
+            accentPreset = runCatching {
+                NeonAccentPreset.valueOf(prefs.getString("accent_preset", NeonAccentPreset.CYBER_CYAN.name) ?: NeonAccentPreset.CYBER_CYAN.name)
+            }.getOrDefault(NeonAccentPreset.CYBER_CYAN),
+            customPrimaryArgb = if (prefs.contains("custom_primary_argb")) prefs.getLong("custom_primary_argb", 0L) else null,
+            customSecondaryArgb = if (prefs.contains("custom_secondary_argb")) prefs.getLong("custom_secondary_argb", 0L) else null,
+            glassOpacity = prefs.getFloat("glass_opacity", 0.62f),
+            glowIntensity = prefs.getFloat("glow_intensity", 0.72f),
+            auroraIntensity = prefs.getFloat("aurora_intensity", 0.24f),
+            showBackdropGrid = prefs.getBoolean("show_backdrop_grid", true),
+            compactChatMode = prefs.getBoolean("compact_chat_mode", false),
+            showModeBadges = prefs.getBoolean("show_mode_badges", true),
+            temperature = prefs.getFloat("temperature", 0.70f),
+            maxOutputTokens = prefs.getInt("max_output_tokens", 768),
+            contextWindow = prefs.getInt("context_window", 2048),
+            allowUncensoredModels = prefs.getBoolean("allow_uncensored_models", true),
+            autoSpeakReplies = prefs.getBoolean("auto_speak_replies", false),
+            keepScreenAwake = prefs.getBoolean("keep_screen_awake", true),
+            selectedChatModelId = prefs.getString("selected_chat_model_id", "offline_gemma4_e4b") ?: "offline_gemma4_e4b",
+            selectedChatModelLabel = prefs.getString("selected_chat_model_label", "Gemma 4 E4B") ?: "Gemma 4 E4B",
+            reasoningEffort = runCatching {
+                ReasoningEffort.valueOf(prefs.getString("reasoning_effort", ReasoningEffort.MEDIUM.name) ?: ReasoningEffort.MEDIUM.name)
+            }.getOrDefault(ReasoningEffort.MEDIUM),
+            gpuLayers = prefs.getInt("gpu_layers", 8),
+            unfilteredSlider = prefs.getFloat("unfiltered_slider", 0.50f),
             activeBotId = prefs.getString("active_bot_id", "orchestrator") ?: "orchestrator",
             bots = loadSavedBots(),
             projects = loadSavedProjects(),
@@ -508,15 +579,247 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAccentPreset(preset: NeonAccentPreset) {
-        _uiState.update { it.copy(accentPreset = preset) }
+        prefs.edit()
+            .putString("accent_preset", preset.name)
+            .remove("custom_primary_argb")
+            .remove("custom_secondary_argb")
+            .apply()
+        _uiState.update {
+            it.copy(
+                accentPreset = preset,
+                customPrimaryArgb = null,
+                customSecondaryArgb = null
+            )
+        }
+    }
+
+    fun setCustomAccentColors(primaryArgb: Long, secondaryArgb: Long) {
+        prefs.edit()
+            .putLong("custom_primary_argb", primaryArgb)
+            .putLong("custom_secondary_argb", secondaryArgb)
+            .apply()
+        _uiState.update {
+            it.copy(
+                customPrimaryArgb = primaryArgb,
+                customSecondaryArgb = secondaryArgb
+            )
+        }
+    }
+
+    fun setGlassOpacity(value: Float) {
+        val v = value.coerceIn(0.28f, 0.96f)
+        prefs.edit().putFloat("glass_opacity", v).apply()
+        _uiState.update { it.copy(glassOpacity = v) }
+    }
+
+    fun setGlowIntensity(value: Float) {
+        val v = value.coerceIn(0.25f, 1.0f)
+        prefs.edit().putFloat("glow_intensity", v).apply()
+        _uiState.update { it.copy(glowIntensity = v) }
+    }
+
+    fun setAuroraIntensity(value: Float) {
+        val v = value.coerceIn(0f, 0.50f)
+        prefs.edit().putFloat("aurora_intensity", v).apply()
+        _uiState.update { it.copy(auroraIntensity = v) }
+    }
+
+    fun toggleBackdropGrid() {
+        val next = !_uiState.value.showBackdropGrid
+        prefs.edit().putBoolean("show_backdrop_grid", next).apply()
+        _uiState.update { it.copy(showBackdropGrid = next) }
+    }
+
+    fun toggleCompactChatMode() {
+        val next = !_uiState.value.compactChatMode
+        prefs.edit().putBoolean("compact_chat_mode", next).apply()
+        _uiState.update { it.copy(compactChatMode = next) }
+    }
+
+    fun toggleShowModeBadges() {
+        val next = !_uiState.value.showModeBadges
+        prefs.edit().putBoolean("show_mode_badges", next).apply()
+        _uiState.update { it.copy(showModeBadges = next) }
+    }
+
+    fun setTemperature(value: Float) {
+        val v = value.coerceIn(0f, 1.5f)
+        prefs.edit().putFloat("temperature", v).apply()
+        _uiState.update { it.copy(temperature = v) }
+    }
+
+    fun setMaxOutputTokens(tokens: Int) {
+        val v = tokens.coerceIn(128, 2048)
+        prefs.edit().putInt("max_output_tokens", v).apply()
+        _uiState.update { it.copy(maxOutputTokens = v) }
+    }
+
+    fun setContextWindow(ctx: Int) {
+        prefs.edit().putInt("context_window", ctx).apply()
+        _uiState.update { it.copy(contextWindow = ctx) }
+    }
+
+    fun toggleAllowUncensoredModels() {
+        val next = !_uiState.value.allowUncensoredModels
+        prefs.edit().putBoolean("allow_uncensored_models", next).apply()
+        _uiState.update { it.copy(allowUncensoredModels = next) }
+    }
+
+    fun toggleAutoSpeakReplies() {
+        val next = !_uiState.value.autoSpeakReplies
+        prefs.edit().putBoolean("auto_speak_replies", next).apply()
+        _uiState.update { it.copy(autoSpeakReplies = next) }
+    }
+
+    fun toggleKeepScreenAwake() {
+        val next = !_uiState.value.keepScreenAwake
+        prefs.edit().putBoolean("keep_screen_awake", next).apply()
+        _uiState.update { it.copy(keepScreenAwake = next) }
+    }
+
+    fun setReasoningEffort(effort: ReasoningEffort) {
+        prefs.edit().putString("reasoning_effort", effort.name).apply()
+        _uiState.update { it.copy(reasoningEffort = effort) }
+    }
+
+    fun selectChatModel(choice: ChatModelChoice) {
+        prefs.edit()
+            .putString("selected_chat_model_id", choice.id)
+            .putString("selected_chat_model_label", choice.name)
+            .apply()
+        _uiState.update {
+            it.copy(
+                selectedChatModelId = choice.id,
+                selectedChatModelLabel = choice.name
+            )
+        }
+        if (choice.onlineConfigId != null) {
+            selectActiveOnlineModel(choice.onlineConfigId)
+        }
+    }
+
+    fun buildChatModelCatalog(): List<ChatModelChoice> {
+        val state = _uiState.value
+        val list = mutableListOf<ChatModelChoice>()
+        val uncensoredKeywords = listOf("uncensored", "abliterated", "dolphin", "hermes", "mythomax", "venice", "nsfw", "unfiltered")
+
+        // Connected online models split into Online vs Uncensored Online
+        state.onlineModels.sortedBy { it.priority }.forEach { om ->
+            val hay = "${om.displayName} ${om.modelId} ${om.provider}".lowercase(java.util.Locale.US)
+            val isUnc = uncensoredKeywords.any { it in hay }
+            if (isUnc && !state.allowUncensoredModels) return@forEach
+            list.add(
+                ChatModelChoice(
+                    id = "online_${om.id}",
+                    name = om.displayName,
+                    detail = "${om.provider} • ${om.modelId} (${om.status})",
+                    bucket = if (isUnc) ModelBucket.UNCENSORED_ONLINE else ModelBucket.ONLINE,
+                    isOnline = true,
+                    isUncensored = isUnc,
+                    onlineConfigId = om.id
+                )
+            )
+        }
+
+        // Standard uncensored online route templates (if user allows uncensored models)
+        if (state.allowUncensoredModels && list.none { it.bucket == ModelBucket.UNCENSORED_ONLINE }) {
+            list.add(
+                ChatModelChoice(
+                    id = "unc_online_dolphin",
+                    name = "Dolphin 2.9 (OpenRouter)",
+                    detail = "Add OpenRouter key in API Models to activate",
+                    bucket = ModelBucket.UNCENSORED_ONLINE,
+                    isOnline = true,
+                    isUncensored = true
+                )
+            )
+            list.add(
+                ChatModelChoice(
+                    id = "unc_online_hermes",
+                    name = "Hermes 3 405B (Cloud)",
+                    detail = "Add key in API Models to activate",
+                    bucket = ModelBucket.UNCENSORED_ONLINE,
+                    isOnline = true,
+                    isUncensored = true
+                )
+            )
+        }
+
+        // Standard Offline GGUF models
+        list.add(ChatModelChoice("offline_gemma4_e4b", "Gemma 4 E4B", "Local Q4_K_M • Cores 4–7", ModelBucket.OFFLINE, false, false))
+        list.add(ChatModelChoice("offline_qwen_coder7b", "Qwen2.5 Coder 7B", "Local Q4_K_M • C++/Rust/Kotlin", ModelBucket.OFFLINE, false, false))
+        list.add(ChatModelChoice("offline_qwen_05b", "Qwen2.5 0.5B Fast", "Local Q8_0 • Low Power Cores 0–3", ModelBucket.OFFLINE, false, false))
+
+        // Uncensored Offline GGUF models
+        if (state.allowUncensoredModels) {
+            list.add(ChatModelChoice("unc_off_dolphin8b", "Dolphin 2.9 Llama 3 8B", "Local Abliterated Q4_K_M", ModelBucket.UNCENSORED_OFFLINE, false, true))
+            list.add(ChatModelChoice("unc_off_hermes8b", "Hermes 3 Llama 3.1 8B", "Local Uncensored Q4_K_M", ModelBucket.UNCENSORED_OFFLINE, false, true))
+            list.add(ChatModelChoice("unc_off_qwen7b_abl", "Qwen2.5 7B Abliterated", "Local Unfiltered Q4_K_M", ModelBucket.UNCENSORED_OFFLINE, false, true))
+        }
+
+        return list
+    }
+
+    fun resetSoulMatrix() {
+        _uiState.update { it.copy(soulValues = defaultSoulMap()) }
+    }
+
+    fun resetThemeAndSettings() {
+        prefs.edit()
+            .remove("custom_primary_argb")
+            .remove("custom_secondary_argb")
+            .putString("accent_preset", NeonAccentPreset.CYBER_CYAN.name)
+            .putFloat("glass_opacity", 0.62f)
+            .putFloat("glow_intensity", 0.72f)
+            .putFloat("aurora_intensity", 0.24f)
+            .putBoolean("show_backdrop_grid", true)
+            .putBoolean("compact_chat_mode", false)
+            .putBoolean("show_mode_badges", true)
+            .putFloat("temperature", 0.70f)
+            .putInt("max_output_tokens", 768)
+            .putInt("context_window", 2048)
+            .putBoolean("allow_uncensored_models", true)
+            .putBoolean("auto_speak_replies", false)
+            .putBoolean("keep_screen_awake", true)
+            .putInt("gpu_layers", 8)
+            .putFloat("unfiltered_slider", 0.50f)
+            .putString("reasoning_effort", ReasoningEffort.MEDIUM.name)
+            .apply()
+        _uiState.update {
+            it.copy(
+                accentPreset = NeonAccentPreset.CYBER_CYAN,
+                customPrimaryArgb = null,
+                customSecondaryArgb = null,
+                glassOpacity = 0.62f,
+                glowIntensity = 0.72f,
+                auroraIntensity = 0.24f,
+                showBackdropGrid = true,
+                compactChatMode = false,
+                showModeBadges = true,
+                temperature = 0.70f,
+                maxOutputTokens = 768,
+                contextWindow = 2048,
+                allowUncensoredModels = true,
+                autoSpeakReplies = false,
+                keepScreenAwake = true,
+                gpuLayers = 8,
+                unfilteredSlider = 0.50f,
+                reasoningEffort = ReasoningEffort.MEDIUM,
+                soulValues = defaultSoulMap()
+            )
+        }
     }
 
     fun setGpuLayers(layers: Int) {
-        _uiState.update { it.copy(gpuLayers = layers.coerceIn(0, 12)) }
+        val v = layers.coerceIn(0, 12)
+        prefs.edit().putInt("gpu_layers", v).apply()
+        _uiState.update { it.copy(gpuLayers = v) }
     }
 
     fun setUnfilteredSlider(value: Float) {
-        _uiState.update { it.copy(unfilteredSlider = value.coerceIn(0f, 1f)) }
+        val v = value.coerceIn(0f, 1f)
+        prefs.edit().putFloat("unfiltered_slider", v).apply()
+        _uiState.update { it.copy(unfilteredSlider = v) }
     }
 
     fun setSoulAxis(name: String, value: Float) {
@@ -571,11 +874,16 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            val activeBot = _uiState.value.bots.firstOrNull { it.id == _uiState.value.activeBotId }
+            val snapshot = _uiState.value
+            val activeBot = snapshot.bots.firstOrNull { it.id == snapshot.activeBotId }
+            val effort = snapshot.reasoningEffort
             val identityPrompt = buildString {
                 append("You are ${activeBot?.name ?: "KIZUNA"}. ")
+                append("Model=${snapshot.selectedChatModelLabel}. ")
                 append("Role=${activeBot?.role ?: "Main Orchestrator"}. ")
-                append("Archetype=${activeBot?.personality ?: _uiState.value.telemetry.archetype}.")
+                append("Archetype=${activeBot?.personality ?: snapshot.telemetry.archetype}. ")
+                append("Reasoning=${effort.label} (${effort.systemHint}) ")
+                append("Temp=${String.format(java.util.Locale.US, "%.2f", snapshot.temperature)}.")
                 if (!activeBot?.systemPrompt.isNullOrBlank()) {
                     append("\nCustom instructions: ${activeBot?.systemPrompt}")
                 }
@@ -584,23 +892,23 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             val estPromptToks = ((sysPrompt.length + trimmed.length) / 4L).coerceAtLeast(1L)
 
             // Automatic online model failover chain (lowest priority number first)
-            val snapshot = _uiState.value
             val chosenOnline = resolveActiveOrNextOnlineModel(
                 models = snapshot.onlineModels,
                 preferredId = snapshot.activeOnlineModelId,
                 autoFailover = snapshot.autoFailoverEnabled
             )
-            var routeBadge = badge
+            var routeBadge = "$badge·${effort.shortTag}"
+            val tokenBudgetForTurn = minOf(snapshot.maxOutputTokens, effort.tokenLimit).coerceAtLeast(128)
             val reply = KizunaNativeBridge.generateSync(
                 sysPrompt,
                 trimmed,
-                if (plan.mode == ExecutionMode.SYSTEM_2_ECC_VERIFY) 768 else 320,
+                tokenBudgetForTurn,
                 false
             )
             val estCompletionToks = (reply.length / 4L).coerceAtLeast(1L)
 
-            if (chosenOnline != null) {
-                routeBadge = "${badge}·${chosenOnline.provider.take(3).uppercase()}"
+            if (chosenOnline != null && snapshot.selectedChatModelId.startsWith("online_")) {
+                routeBadge = "${badge}·${effort.shortTag}·${chosenOnline.provider.take(3).uppercase()}"
                 recordOnlineTokenUsageAndCheckFailover(
                     modelId = chosenOnline.id,
                     promptDelta = estPromptToks,
@@ -616,10 +924,10 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
                     scratchpadJson = KizunaNativeBridge.blackboardJson()
                 )
             }
-            // Drive smooth lip-sync cadence briefly for every assistant reply, plus full TTS when duplex mic is locked
+            // Drive smooth lip-sync cadence briefly for every assistant reply, plus full TTS when duplex mic is locked or auto-speak is enabled
             val replyMs = (reply.length * 42L).coerceIn(1600L, 4800L)
             demoSpeakingUntilMs = System.currentTimeMillis() + replyMs
-            if (_uiState.value.duplexMicLocked) {
+            if (_uiState.value.duplexMicLocked || _uiState.value.autoSpeakReplies) {
                 mouthPlugin.speak(reply)
             }
         }

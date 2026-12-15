@@ -4,7 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kizuna.agent.state.KizunaRoute
 import com.kizuna.agent.state.KizunaViewModel
@@ -26,13 +30,43 @@ import com.kizuna.agent.ui.screens.VaultGitHubScreen
 import com.kizuna.agent.ui.sleep.SleepScreen
 import com.kizuna.agent.ui.splash.SplashScreen
 import com.kizuna.agent.ui.theme.KizunaOledNeonTheme
+import com.kizuna.agent.ui.theme.KizunaVisualConfig
 import com.kizuna.agent.ui.wizard.FirstBootWizardScreen
 
 @Composable
 fun KizunaAppRoot(viewModel: KizunaViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val view = LocalView.current
 
-    KizunaOledNeonTheme(accentPreset = state.accentPreset) {
+    DisposableEffect(state.keepScreenAwake) {
+        view.keepScreenOn = state.keepScreenAwake
+        onDispose { view.keepScreenOn = false }
+    }
+
+    val customPrimary = state.customPrimaryArgb?.let { Color(it.toInt()) }
+    val customSecondary = state.customSecondaryArgb?.let { Color(it.toInt()) }
+    val visuals = remember(
+        state.glassOpacity,
+        state.glowIntensity,
+        state.auroraIntensity,
+        state.showBackdropGrid,
+        state.compactChatMode
+    ) {
+        KizunaVisualConfig(
+            glassOpacity = state.glassOpacity,
+            glowIntensity = state.glowIntensity,
+            auroraIntensity = state.auroraIntensity,
+            showGrid = state.showBackdropGrid,
+            compactChat = state.compactChatMode
+        )
+    }
+
+    KizunaOledNeonTheme(
+        accentPreset = state.accentPreset,
+        customPrimary = customPrimary,
+        customSecondary = customSecondary,
+        visualConfig = visuals
+    ) {
         if (state.route != KizunaRoute.SPLASH &&
             state.route != KizunaRoute.LAUNCHER &&
             state.route != KizunaRoute.WIZARD
@@ -68,13 +102,21 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                     onSleepClick = { viewModel.navigate(KizunaRoute.SLEEP) }
                 )
 
-                KizunaRoute.CHAT -> ChatScreen(
-                    state = state,
-                    onSend = { viewModel.sendChat(it) },
-                    onToggleMic = { viewModel.toggleDuplexMicLock() },
-                    onNavigate = { viewModel.navigate(it) },
-                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
-                )
+                KizunaRoute.CHAT -> {
+                    val modelCatalog = remember(state.onlineModels, state.allowUncensoredModels) {
+                        viewModel.buildChatModelCatalog()
+                    }
+                    ChatScreen(
+                        state = state,
+                        modelCatalog = modelCatalog,
+                        onSelectModel = { viewModel.selectChatModel(it) },
+                        onSelectReasoning = { viewModel.setReasoningEffort(it) },
+                        onSend = { viewModel.sendChat(it) },
+                        onToggleMic = { viewModel.toggleDuplexMicLock() },
+                        onNavigate = { viewModel.navigate(it) },
+                        onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                    )
+                }
 
                 KizunaRoute.AVATAR -> AvatarScreen(
                     state = state,
@@ -195,9 +237,27 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                 KizunaRoute.SETTINGS -> SettingsScreen(
                     state = state,
                     onSelectPreset = { viewModel.setAccentPreset(it) },
+                    onCustomColorChange = { p, s -> viewModel.setCustomAccentColors(p, s) },
+                    onGlassOpacityChange = { viewModel.setGlassOpacity(it) },
+                    onGlowIntensityChange = { viewModel.setGlowIntensity(it) },
+                    onAuroraIntensityChange = { viewModel.setAuroraIntensity(it) },
+                    onToggleGrid = { viewModel.toggleBackdropGrid() },
+                    onToggleCompactChat = { viewModel.toggleCompactChatMode() },
+                    onToggleModeBadges = { viewModel.toggleShowModeBadges() },
+                    onReasoningChange = { viewModel.setReasoningEffort(it) },
+                    onContextWindowChange = { viewModel.setContextWindow(it) },
+                    onTemperatureChange = { viewModel.setTemperature(it) },
+                    onMaxTokensChange = { viewModel.setMaxOutputTokens(it) },
                     onGpuLayersChange = { viewModel.setGpuLayers(it) },
                     onUnfilteredChange = { viewModel.setUnfilteredSlider(it) },
+                    onToggleAutoFailover = { viewModel.toggleAutoFailover() },
+                    onToggleAllowUncensored = { viewModel.toggleAllowUncensoredModels() },
+                    onToggleAutoSpeak = { viewModel.toggleAutoSpeakReplies() },
+                    onToggleKeepAwake = { viewModel.toggleKeepScreenAwake() },
+                    onToggleSandboxNetwork = { viewModel.toggleSandboxNetwork() },
                     onSoulAxisChange = { axis, value -> viewModel.setSoulAxis(axis, value) },
+                    onResetSoul = { viewModel.resetSoulMatrix() },
+                    onResetAllSettings = { viewModel.resetThemeAndSettings() },
                     onTriggerSleep = { viewModel.startSleepRitual() },
                     onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
                 )

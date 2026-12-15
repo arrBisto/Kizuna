@@ -105,7 +105,28 @@ val KizunaMonoFont = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-val LocalKizunaAccent = staticCompositionLocalOf { NeonAccentPreset.CYBER_CYAN }
+data class KizunaAccentColors(
+    val label: String,
+    val primary: Color,
+    val secondary: Color
+)
+
+data class KizunaVisualConfig(
+    val glassOpacity: Float = 0.62f,
+    val glowIntensity: Float = 0.72f,
+    val auroraIntensity: Float = 0.24f,
+    val showGrid: Boolean = true,
+    val compactChat: Boolean = false
+)
+
+val LocalKizunaAccent = staticCompositionLocalOf {
+    KizunaAccentColors(
+        NeonAccentPreset.CYBER_CYAN.label,
+        NeonAccentPreset.CYBER_CYAN.primary,
+        NeonAccentPreset.CYBER_CYAN.secondary
+    )
+}
+val LocalKizunaVisuals = staticCompositionLocalOf { KizunaVisualConfig() }
 
 private val KizunaTypography = Typography(
     displaySmall = TextStyle(
@@ -168,30 +189,43 @@ private val KizunaShapes = Shapes(
 @Composable
 fun KizunaOledNeonTheme(
     accentPreset: NeonAccentPreset,
+    customPrimary: Color? = null,
+    customSecondary: Color? = null,
+    visualConfig: KizunaVisualConfig = KizunaVisualConfig(),
     content: @Composable () -> Unit
 ) {
+    val activePrimary = customPrimary ?: accentPreset.primary
+    val activeSecondary = customSecondary ?: accentPreset.secondary
+    val activeColors = KizunaAccentColors(
+        label = if (customPrimary != null) "Custom" else accentPreset.label,
+        primary = activePrimary,
+        secondary = activeSecondary
+    )
     val scheme = darkColorScheme(
-        primary = accentPreset.primary,
+        primary = activePrimary,
         onPrimary = OledPureBlack,
-        primaryContainer = accentPreset.primary.copy(alpha = 0.18f),
-        onPrimaryContainer = accentPreset.primary,
-        secondary = accentPreset.secondary,
+        primaryContainer = activePrimary.copy(alpha = 0.18f),
+        onPrimaryContainer = activePrimary,
+        secondary = activeSecondary,
         onSecondary = OledPureBlack,
-        secondaryContainer = accentPreset.secondary.copy(alpha = 0.18f),
-        onSecondaryContainer = accentPreset.secondary,
+        secondaryContainer = activeSecondary.copy(alpha = 0.18f),
+        onSecondaryContainer = activeSecondary,
         background = OledPureBlack,
         onBackground = OledTextPrimary,
         surface = OledPureBlack,
         onSurface = OledTextPrimary,
         surfaceVariant = OledGlassFillElevated,
         onSurfaceVariant = OledTextSecondary,
-        outline = accentPreset.primary.copy(alpha = 0.65f),
+        outline = activePrimary.copy(alpha = 0.65f),
         outlineVariant = Color(0x2EFFFFFF),
         error = OledDangerRed,
         onError = OledTextPrimary
     )
 
-    CompositionLocalProvider(LocalKizunaAccent provides accentPreset) {
+    CompositionLocalProvider(
+        LocalKizunaAccent provides activeColors,
+        LocalKizunaVisuals provides visualConfig
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = KizunaTypography,
@@ -213,6 +247,9 @@ fun KizunaOledBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val accent = LocalKizunaAccent.current
+    val visuals = LocalKizunaVisuals.current
+    val effectiveAmbient = (ambientIntensity * (visuals.auroraIntensity / 0.24f)).coerceIn(0f, 0.55f)
+    val effectiveGrid = showSubtleGrid && visuals.showGrid
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -243,7 +280,7 @@ fun KizunaOledBackdrop(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                accent.primary.copy(alpha = ambientIntensity),
+                                accent.primary.copy(alpha = effectiveAmbient),
                                 Color.Transparent
                             )
                         ),
@@ -258,7 +295,7 @@ fun KizunaOledBackdrop(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                NeonEmerald.copy(alpha = ambientIntensity * 0.55f),
+                                NeonEmerald.copy(alpha = effectiveAmbient * 0.55f),
                                 Color.Transparent
                             )
                         ),
@@ -273,7 +310,7 @@ fun KizunaOledBackdrop(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                accent.secondary.copy(alpha = ambientIntensity * 0.85f),
+                                accent.secondary.copy(alpha = effectiveAmbient * 0.85f),
                                 Color.Transparent
                             )
                         ),
@@ -282,7 +319,7 @@ fun KizunaOledBackdrop(
             )
         }
 
-        if (showSubtleGrid) {
+        if (effectiveGrid) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = 44.dp.toPx()
                 val lineColor = accent.primary.copy(alpha = 0.045f)
@@ -319,6 +356,12 @@ fun FrostedNeonCard(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val visuals = LocalKizunaVisuals.current
+    val resolvedFill = if (fillColor == OledGlassFill) {
+        fillColor.copy(alpha = visuals.glassOpacity.coerceIn(0.28f, 0.96f))
+    } else fillColor
+    val glowScale = (visuals.glowIntensity / 0.72f).coerceIn(0.35f, 1.45f)
+    val resolvedBorder = borderColor.copy(alpha = (borderColor.alpha * glowScale).coerceIn(0.18f, 1f))
     val clickableMod = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
@@ -329,14 +372,14 @@ fun FrostedNeonCard(
         modifier = modifier
             .clip(shape)
             // Deep frosted glass base
-            .background(fillColor)
+            .background(resolvedFill)
             // Neon color tint diffusing diagonally across the glass
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        tintColor.copy(alpha = tintStrength * 1.45f),
+                        tintColor.copy(alpha = (tintStrength * 1.45f * glowScale).coerceAtMost(0.45f)),
                         Color.White.copy(alpha = 0.055f),
-                        tintColor.copy(alpha = tintStrength * 0.45f),
+                        tintColor.copy(alpha = (tintStrength * 0.45f * glowScale).coerceAtMost(0.22f)),
                         Color.Transparent
                     ),
                     start = Offset.Zero,
@@ -376,10 +419,10 @@ fun FrostedNeonCard(
                     width = borderWidth,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            borderColor.copy(alpha = (borderColor.alpha + 0.18f).coerceAtMost(1f)),
+                            resolvedBorder.copy(alpha = (resolvedBorder.alpha + 0.18f).coerceAtMost(1f)),
                             Color.White.copy(alpha = 0.24f),
-                            borderColor.copy(alpha = borderColor.alpha * 0.52f),
-                            borderColor.copy(alpha = borderColor.alpha * 0.92f)
+                            resolvedBorder.copy(alpha = resolvedBorder.alpha * 0.52f),
+                            resolvedBorder.copy(alpha = resolvedBorder.alpha * 0.92f)
                         ),
                         start = Offset.Zero,
                         end = Offset(600f, 450f)
