@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,12 +69,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.kizuna.agent.state.ChatMessage
 import com.kizuna.agent.state.KizunaRoute
 import com.kizuna.agent.state.KizunaUiState
@@ -81,6 +85,7 @@ import com.kizuna.agent.ui.theme.FrostedNeonCard
 import com.kizuna.agent.ui.theme.KizunaOledBackdrop
 import com.kizuna.agent.ui.theme.KizunaTopBar
 import com.kizuna.agent.ui.theme.LocalKizunaAccent
+import com.kizuna.agent.ui.theme.NeonEmerald
 import com.kizuna.agent.ui.theme.NeonPillBadge
 import com.kizuna.agent.ui.theme.OledDangerRed
 import com.kizuna.agent.ui.theme.OledGlassFillElevated
@@ -156,6 +161,27 @@ fun ChatScreen(
                 subtitle = if (state.duplexMicLocked) "DUPLEX MIC LIVE • ${state.telemetry.mood}" else "${state.telemetry.archetype} • n_ctx ${state.telemetry.activeNCtx}",
                 onHomeClick = onHomeClick,
                 trailingActions = {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = if (state.avatarSpeaking) 2.dp else 1.2.dp,
+                                color = if (state.avatarSpeaking) NeonEmerald else NeonEmerald.copy(alpha = 0.55f),
+                                shape = CircleShape
+                            )
+                            .background(Color(0xFF000000))
+                            .clickable { onNavigate(KizunaRoute.AVATAR) }
+                            .testTag("chat_avatar_icon_button")
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_kizuna_bust),
+                            contentDescription = "Open talking avatar stage",
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     IconButton(
                         onClick = { scratchpadOpen = true },
                         modifier = Modifier

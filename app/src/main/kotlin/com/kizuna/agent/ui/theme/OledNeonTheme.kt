@@ -4,6 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -48,81 +51,114 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.kizuna.agent.state.NeonAccentPreset
 
 val OledPureBlack = Color(0xFF000000)
-val OledGlassFill = Color(0xB8090D12)
-val OledGlassFillElevated = Color(0xCC0D131B)
-val OledDivider = Color(0x33FFFFFF)
-val OledTextPrimary = Color(0xFFF3F7FA)
-val OledTextSecondary = Color(0xFF9FB0BE)
+val OledGlassFill = Color(0x9E0B111A)
+val OledGlassFillElevated = Color(0xBD0E1622)
+val OledTextPrimary = Color(0xFFF5F9FC)
+val OledTextSecondary = Color(0xFFA9B9C8)
 val OledDangerRed = Color(0xFFFF3B30)
-val OledSuccessGreen = Color(0xFF34C759)
+val OledSuccessGreen = Color(0xFF2EE67D)
+
+// Signature KIZUNA palette hints for multi-tinted HD frosted tabs
+val NeonEmerald = Color(0xFF00FF9D)
+val NeonCyan = Color(0xFF00F0FF)
+val NeonMagenta = Color(0xFFFF2BD6)
+val NeonViolet = Color(0xFFA855F7)
+val NeonAmber = Color(0xFFFFB800)
+val NeonBlue = Color(0xFF3B82F6)
+val NeonCrimson = Color(0xFFFF3860)
+val NeonTeal = Color(0xFF14F1D9)
+val NeonLime = Color(0xFF7BFF00)
+val NeonSky = Color(0xFF38BDF8)
+
+val KizunaDisplayFont = FontFamily(
+    Font(R.font.orbitron, FontWeight.Normal),
+    Font(R.font.orbitron, FontWeight.Medium),
+    Font(R.font.orbitron, FontWeight.SemiBold),
+    Font(R.font.orbitron, FontWeight.Bold)
+)
+
+val KizunaBodyFont = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Normal),
+    Font(R.font.space_grotesk, FontWeight.Medium),
+    Font(R.font.space_grotesk, FontWeight.SemiBold),
+    Font(R.font.space_grotesk, FontWeight.Bold)
+)
+
+val KizunaMonoFont = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
 
 val LocalKizunaAccent = staticCompositionLocalOf { NeonAccentPreset.CYBER_CYAN }
 
 private val KizunaTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KizunaDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
-        letterSpacing = 3.sp,
+        letterSpacing = 4.sp,
         color = OledTextPrimary
     ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KizunaDisplayFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        letterSpacing = 1.sp,
+        fontSize = 18.sp,
+        letterSpacing = 1.6.sp,
         color = OledTextPrimary
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = KizunaBodyFont,
+        fontWeight = FontWeight.Bold,
         fontSize = 15.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.3.sp,
         color = OledTextPrimary
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KizunaBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = OledTextPrimary
     ),
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KizunaBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = OledTextSecondary
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = KizunaMonoFont,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 0.6.sp,
         color = OledTextPrimary
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = KizunaMonoFont,
         fontWeight = FontWeight.Normal,
         fontSize = 10.sp,
-        letterSpacing = 0.6.sp,
+        letterSpacing = 0.5.sp,
         color = OledTextSecondary
     )
 )
 
 private val KizunaShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp)
 )
 
 @Composable
@@ -133,11 +169,11 @@ fun KizunaOledNeonTheme(
     val scheme = darkColorScheme(
         primary = accentPreset.primary,
         onPrimary = OledPureBlack,
-        primaryContainer = accentPreset.primary.copy(alpha = 0.16f),
+        primaryContainer = accentPreset.primary.copy(alpha = 0.18f),
         onPrimaryContainer = accentPreset.primary,
         secondary = accentPreset.secondary,
         onSecondary = OledPureBlack,
-        secondaryContainer = accentPreset.secondary.copy(alpha = 0.16f),
+        secondaryContainer = accentPreset.secondary.copy(alpha = 0.18f),
         onSecondaryContainer = accentPreset.secondary,
         background = OledPureBlack,
         onBackground = OledTextPrimary,
@@ -145,8 +181,8 @@ fun KizunaOledNeonTheme(
         onSurface = OledTextPrimary,
         surfaceVariant = OledGlassFillElevated,
         onSurfaceVariant = OledTextSecondary,
-        outline = accentPreset.primary.copy(alpha = 0.55f),
-        outlineVariant = Color(0x28FFFFFF),
+        outline = accentPreset.primary.copy(alpha = 0.65f),
+        outlineVariant = Color(0x2EFFFFFF),
         error = OledDangerRed,
         onError = OledTextPrimary
     )
@@ -162,13 +198,14 @@ fun KizunaOledNeonTheme(
 }
 
 /**
- * Pure #000000 OLED backdrop with subtle API 31+ RenderEffect-blurred ambient neon orbs
- * so frosted glass cards pick up real depth without wasting OLED pixels.
+ * Pure #000000 OLED atmospheric backdrop with multi-color API 31+ RenderEffect-blurred
+ * neon auroras and an ultra-faint cyberpunk grid so frosted glass panels visibly pick up glow.
  */
 @Composable
 fun KizunaOledBackdrop(
     modifier: Modifier = Modifier,
-    ambientIntensity: Float = 0.16f,
+    ambientIntensity: Float = 0.24f,
+    showSubtleGrid: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val accent = LocalKizunaAccent.current
@@ -180,8 +217,8 @@ fun KizunaOledBackdrop(
         val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Modifier.graphicsLayer {
                 renderEffect = RenderEffect.createBlurEffect(
-                    130f,
-                    130f,
+                    150f,
+                    150f,
                     Shader.TileMode.CLAMP
                 ).asComposeRenderEffect()
             }
@@ -196,9 +233,9 @@ fun KizunaOledBackdrop(
         ) {
             Box(
                 modifier = Modifier
-                    .size(260.dp)
+                    .size(300.dp)
                     .align(Alignment.TopEnd)
-                    .offset(x = 70.dp, y = (-60).dp)
+                    .offset(x = 80.dp, y = (-70).dp)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
@@ -211,9 +248,24 @@ fun KizunaOledBackdrop(
             )
             Box(
                 modifier = Modifier
-                    .size(280.dp)
-                    .align(Alignment.BottomStart)
-                    .offset(x = (-80).dp, y = 80.dp)
+                    .size(320.dp)
+                    .align(Alignment.CenterStart)
+                    .offset(x = (-120).dp, y = (-20).dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                NeonEmerald.copy(alpha = ambientIntensity * 0.55f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .size(320.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 60.dp, y = 90.dp)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
@@ -226,21 +278,40 @@ fun KizunaOledBackdrop(
             )
         }
 
+        if (showSubtleGrid) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = 44.dp.toPx()
+                val lineColor = accent.primary.copy(alpha = 0.045f)
+                var x = 0f
+                while (x < size.width) {
+                    drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                    x += step
+                }
+                var y = 0f
+                while (y < size.height) {
+                    drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    y += step
+                }
+            }
+        }
+
         content()
     }
 }
 
 /**
- * Signature frosted glass OLED container with crisp 1.dp dynamic neon border
- * and subtle top reflective sheen.
+ * HD frosted-glass OLED card with distinct neon color tint, diagonal specular sheen,
+ * beveled top highlight lip, and radiant gradient neon rim border.
  */
 @Composable
 fun FrostedNeonCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = LocalKizunaAccent.current.primary.copy(alpha = 0.58f),
+    borderColor: Color = LocalKizunaAccent.current.primary.copy(alpha = 0.72f),
+    tintColor: Color = borderColor,
     fillColor: Color = OledGlassFill,
-    shape: Shape = RoundedCornerShape(18.dp),
-    borderWidth: Dp = 1.dp,
+    shape: Shape = RoundedCornerShape(20.dp),
+    borderWidth: Dp = 1.25.dp,
+    tintStrength: Float = 0.14f,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -253,23 +324,61 @@ fun FrostedNeonCard(
     Box(
         modifier = modifier
             .clip(shape)
+            // Deep frosted glass base
+            .background(fillColor)
+            // Neon color tint diffusing diagonally across the glass
             .background(
-                Brush.verticalGradient(
+                Brush.linearGradient(
                     colors = listOf(
-                        fillColor.copy(alpha = (fillColor.alpha + 0.08f).coerceAtMost(0.95f)),
-                        fillColor
-                    )
+                        tintColor.copy(alpha = tintStrength * 1.45f),
+                        Color.White.copy(alpha = 0.055f),
+                        tintColor.copy(alpha = tintStrength * 0.45f),
+                        Color.Transparent
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(700f, 520f)
                 )
             )
+            // Subtle inner glass reflection & beveled top lip
+            .drawBehind {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.28f),
+                            tintColor.copy(alpha = 0.55f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(size.width * 0.08f, 1.5f),
+                    end = Offset(size.width * 0.92f, 1.5f),
+                    strokeWidth = 2f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            tintColor.copy(alpha = tintStrength * 1.35f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.18f, size.height * 0.12f),
+                        radius = size.maxDimension * 0.72f
+                    ),
+                    radius = size.maxDimension * 0.72f,
+                    center = Offset(size.width * 0.18f, size.height * 0.12f)
+                )
+            }
             .border(
                 border = BorderStroke(
                     width = borderWidth,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            borderColor,
-                            borderColor.copy(alpha = borderColor.alpha * 0.45f),
-                            borderColor.copy(alpha = borderColor.alpha * 0.8f)
-                        )
+                            borderColor.copy(alpha = (borderColor.alpha + 0.18f).coerceAtMost(1f)),
+                            Color.White.copy(alpha = 0.24f),
+                            borderColor.copy(alpha = borderColor.alpha * 0.52f),
+                            borderColor.copy(alpha = borderColor.alpha * 0.92f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(600f, 450f)
                     )
                 ),
                 shape = shape
@@ -280,9 +389,7 @@ fun FrostedNeonCard(
 }
 
 /**
- * Shared top navigation bar for all secondary screens.
- * Includes the mandatory top-left Home navigation button (>=48.dp touch target)
- * and centered screen title.
+ * Shared top navigation bar for all secondary screens with top-left Home button.
  */
 @Composable
 fun KizunaTopBar(
@@ -297,13 +404,13 @@ fun KizunaTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding(),
-        color = OledPureBlack.copy(alpha = 0.72f)
+        color = OledPureBlack.copy(alpha = 0.68f)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 8.dp)
+                .height(62.dp)
+                .padding(horizontal = 10.dp)
         ) {
             IconButton(
                 onClick = onHomeClick,
@@ -312,11 +419,15 @@ fun KizunaTopBar(
                     .minimumInteractiveComponentSize()
                     .testTag("top_bar_home_button")
                     .clip(CircleShape)
-                    .background(accent.primary.copy(alpha = 0.10f))
-                    .border(1.dp, accent.primary.copy(alpha = 0.45f), CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(accent.primary.copy(alpha = 0.20f), accent.secondary.copy(alpha = 0.10f))
+                        )
+                    )
+                    .border(1.dp, accent.primary.copy(alpha = 0.65f), CircleShape)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Home,
+                    imageVector = Icons.Rounded.Home,
                     contentDescription = "Return to Home launcher",
                     tint = accent.primary
                 )
@@ -331,7 +442,8 @@ fun KizunaTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        letterSpacing = 1.6.sp,
+                        fontFamily = KizunaDisplayFont,
+                        letterSpacing = 2.4.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     color = OledTextPrimary,
@@ -342,7 +454,7 @@ fun KizunaTopBar(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent.primary.copy(alpha = 0.9f),
+                        color = accent.primary.copy(alpha = 0.92f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -368,8 +480,12 @@ fun NeonPillBadge(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.14f))
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0.10f))
+                )
+            )
+            .border(1.dp, color.copy(alpha = 0.62f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -203,10 +203,11 @@ fun FirstBootWizardScreen(
                     .background(OledPureBlack)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_kizuna_avatar_1797346180459),
+                    painter = painterResource(id = R.drawable.img_kizuna_bust),
                     contentDescription = "KIZUNA companion portrait",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
             }
 

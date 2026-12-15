@@ -30,6 +30,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class KizunaRoute(val title: String) {
+    SPLASH("Splash"),
     WIZARD("Setup"),
     LAUNCHER("KIZUNA"),
     CHAT("Chat"),
@@ -89,7 +90,7 @@ data class TelemetrySnapshot(
 )
 
 data class KizunaUiState(
-    val route: KizunaRoute = KizunaRoute.WIZARD,
+    val route: KizunaRoute = KizunaRoute.SPLASH,
     val setupComplete: Boolean = false,
     val wizardRunning: Boolean = false,
     val wizardPercent: Int = 0,
@@ -100,6 +101,8 @@ data class KizunaUiState(
     val chatMessages: List<ChatMessage> = emptyList(),
     val chatGenerating: Boolean = false,
     val duplexMicLocked: Boolean = false,
+    val avatarSpeaking: Boolean = false,
+    val avatarMouthOpen: Float = 0f,
     val gpuLayers: Int = 8,
     val unfilteredSlider: Float = 0.50f,
     val soulValues: Map<String, Float> = defaultSoulMap(),
@@ -156,7 +159,7 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         KizunaUiState(
             setupComplete = prefs.getBoolean("setup_complete", false),
-            route = if (prefs.getBoolean("setup_complete", false)) KizunaRoute.LAUNCHER else KizunaRoute.WIZARD
+            route = KizunaRoute.SPLASH
         )
     )
     val uiState: StateFlow<KizunaUiState> = _uiState.asStateFlow()
@@ -182,6 +185,58 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         startTelemetryPolling()
+        startLipSyncObserver()
+    }
+
+    private var lipSyncJob: kotlinx.coroutines.Job? = null
+    private var demoSpeakingUntilMs: Long = 0L
+
+    private fun startLipSyncObserver() {
+        viewModelScope.launch(Dispatchers.Default) {
+            var phase = 0.0
+            while (isActive) {
+                val ttsActive = mouthPlugin.isSpeaking.value
+                val demoActive = System.currentTimeMillis() < demoSpeakingUntilMs
+                val micActive = _uiState.value.duplexMicLocked
+                if (ttsActive || demoActive) {
+                    phase += 0.55
+                    // Natural multi-harmonic speech syllable cadence
+                    val raw = kotlin.math.abs(kotlin.math.sin(phase)) * 0.65 +
+                        kotlin.math.abs(kotlin.math.sin(phase * 2.3 + 0.7)) * 0.35
+                    val gated = if (kotlin.math.sin(phase * 0.42) < -0.58) raw * 0.12 else raw
+                    _uiState.update {
+                        it.copy(
+                            avatarSpeaking = true,
+                            avatarMouthOpen = gated.toFloat().coerceIn(0f, 1f)
+                        )
+                    }
+                    delay(33L)
+                } else if (micActive) {
+                    val rms = runCatching { earsPlugin.readAndAnalyzeOnce()[0] }.getOrDefault(0f)
+                    val open = (rms * 4.2f).coerceIn(0f, 1f)
+                    _uiState.update {
+                        it.copy(avatarSpeaking = open > 0.08f, avatarMouthOpen = open)
+                    }
+                    delay(45L)
+                } else {
+                    if (_uiState.value.avatarSpeaking || _uiState.value.avatarMouthOpen > 0.01f) {
+                        _uiState.update { it.copy(avatarSpeaking = false, avatarMouthOpen = 0f) }
+                    }
+                    delay(90L)
+                }
+            }
+        }
+    }
+
+    fun triggerLipSyncDemo(phrase: String = "KIZUNA online. Emerald core linked, lip-sync active and standing by.") {
+        demoSpeakingUntilMs = System.currentTimeMillis() + 3600L
+        mouthPlugin.speak(phrase)
+    }
+
+    fun stopLipSync() {
+        demoSpeakingUntilMs = 0L
+        mouthPlugin.stop()
+        _uiState.update { it.copy(avatarSpeaking = false, avatarMouthOpen = 0f) }
     }
 
     private fun startTelemetryPolling() {
@@ -309,6 +364,9 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
                     scratchpadJson = KizunaNativeBridge.blackboardJson()
                 )
             }
+            // Drive smooth lip-sync cadence briefly for every assistant reply, plus full TTS when duplex mic is locked
+            val replyMs = (reply.length * 42L).coerceIn(1600L, 4800L)
+            demoSpeakingUntilMs = System.currentTimeMillis() + replyMs
             if (_uiState.value.duplexMicLocked) {
                 mouthPlugin.speak(reply)
             }

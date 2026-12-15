@@ -117,29 +117,46 @@ class MouthPlugin(context: Context) : AgentPlugin {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val _isSpeaking = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isSpeaking: kotlinx.coroutines.flow.StateFlow<Boolean> = _isSpeaking
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        _isSpeaking.value = true
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        _isSpeaking.value = false
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        _isSpeaking.value = false
+                    }
+                })
                 ttsReady = true
             }
         }
     }
 
     fun speak(text: String) {
-        if (!enabled || !ttsReady) return
+        if (!enabled) return
         val stripped = text.replace(Regex("\\[[A-Z_:]+]"), "").trim()
-        if (stripped.isNotEmpty()) {
-            tts?.speak(stripped, TextToSpeech.QUEUE_FLUSH, null, "kizuna_utt")
+        if (stripped.isEmpty()) return
+        if (ttsReady) {
+            tts?.speak(stripped, TextToSpeech.QUEUE_FLUSH, null, "kizuna_utt_${System.currentTimeMillis()}")
         }
     }
 
     fun stop() {
         tts?.stop()
+        _isSpeaking.value = false
     }
 
     fun shutdown() {
+        _isSpeaking.value = false
         tts?.shutdown()
         tts = null
     }

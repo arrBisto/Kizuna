@@ -20,6 +20,7 @@ import com.kizuna.agent.ui.screens.SkillsScreen
 import com.kizuna.agent.ui.screens.TerminalScreen
 import com.kizuna.agent.ui.screens.VaultGitHubScreen
 import com.kizuna.agent.ui.sleep.SleepScreen
+import com.kizuna.agent.ui.splash.SplashScreen
 import com.kizuna.agent.ui.theme.KizunaOledNeonTheme
 import com.kizuna.agent.ui.wizard.FirstBootWizardScreen
 
@@ -28,7 +29,10 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     KizunaOledNeonTheme(accentPreset = state.accentPreset) {
-        if (state.route != KizunaRoute.LAUNCHER && state.route != KizunaRoute.WIZARD) {
+        if (state.route != KizunaRoute.SPLASH &&
+            state.route != KizunaRoute.LAUNCHER &&
+            state.route != KizunaRoute.WIZARD
+        ) {
             BackHandler {
                 viewModel.navigate(KizunaRoute.LAUNCHER)
             }
@@ -36,10 +40,18 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
 
         Crossfade(
             targetState = state.route,
-            animationSpec = tween(220),
+            animationSpec = tween(320),
             label = "kizuna_route"
         ) { route ->
             when (route) {
+                KizunaRoute.SPLASH -> SplashScreen(
+                    onEnter = {
+                        viewModel.navigate(
+                            if (state.setupComplete) KizunaRoute.LAUNCHER else KizunaRoute.WIZARD
+                        )
+                    }
+                )
+
                 KizunaRoute.WIZARD -> FirstBootWizardScreen(
                     state = state,
                     onStartSetup = { viewModel.runFirstBootWizard() },
@@ -63,6 +75,8 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                 KizunaRoute.AVATAR -> AvatarScreen(
                     state = state,
                     onToggleMic = { viewModel.toggleDuplexMicLock() },
+                    onTestLipSync = { viewModel.triggerLipSyncDemo() },
+                    onStopLipSync = { viewModel.stopLipSync() },
                     onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
                 )
 
