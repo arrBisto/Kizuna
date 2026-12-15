@@ -122,13 +122,41 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                     )
                 }
 
-                KizunaRoute.AVATAR -> AvatarScreen(
-                    state = state,
-                    onToggleMic = { viewModel.toggleDuplexMicLock() },
-                    onTestLipSync = { viewModel.triggerLipSyncDemo() },
-                    onStopLipSync = { viewModel.stopLipSync() },
-                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
-                )
+                KizunaRoute.AVATAR -> {
+                    val modelCatalog = remember(
+                        state.onlineModels,
+                        state.allowUncensoredModels,
+                        state.discoveredOfflineModels
+                    ) {
+                        viewModel.buildChatModelCatalog()
+                    }
+                    AvatarScreen(
+                        state = state,
+                        modelCatalog = modelCatalog,
+                        onSelectModel = { viewModel.selectChatModel(it) },
+                        onOpenApiModels = { viewModel.navigate(KizunaRoute.API_MODELS) },
+                        onToggleNsfwMode = { viewModel.toggleAvatarNsfwMode() },
+                        onSelectEmotion = { viewModel.setAvatarEmotion(it) },
+                        onSelectPersonality = { viewModel.setAvatarPersonality(it) },
+                        onUnfilteredChange = { viewModel.setUnfilteredSlider(it) },
+                        onToggleAutoSpeak = { viewModel.toggleAutoSpeakReplies() },
+                        onVoicePitchChange = { viewModel.setAvatarVoicePitch(it) },
+                        onVoiceRateChange = { viewModel.setAvatarVoiceRate(it) },
+                        onLipSyncSensitivityChange = { viewModel.setAvatarLipSyncSensitivity(it) },
+                        onToggleShowHalo = { viewModel.toggleAvatarShowHalo() },
+                        onToggleShowEqualizer = { viewModel.toggleAvatarShowEqualizer() },
+                        onToggleBreathing = { viewModel.toggleAvatarBreathing() },
+                        onToggleKeepAwake = { viewModel.toggleKeepScreenAwake() },
+                        onSoulAxisChange = { axis, value -> viewModel.setSoulAxis(axis, value) },
+                        onSetPttActive = { viewModel.setAvatarPttActive(it) },
+                        onToggleOpenConvo = { viewModel.toggleAvatarOpenConvo() },
+                        onStatusChange = { viewModel.setAvatarStatus(it) },
+                        onSubmitVoiceTurn = { text, onDone -> viewModel.submitVoiceTurn(text, onDone) },
+                        onTestLipSync = { viewModel.triggerLipSyncDemo() },
+                        onStopLipSync = { viewModel.stopLipSync() },
+                        onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                    )
+                }
 
                 KizunaRoute.BOTS_SWARM -> BotsSwarmScreen(
                     state = state,

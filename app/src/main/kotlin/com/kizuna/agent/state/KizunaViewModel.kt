@@ -209,6 +209,20 @@ data class KizunaUiState(
     val duplexMicLocked: Boolean = false,
     val avatarSpeaking: Boolean = false,
     val avatarMouthOpen: Float = 0f,
+    val avatarNsfwMode: Boolean = false,
+    val avatarEmotion: String = "Idle",
+    val avatarPersonality: String = "Cold Operator",
+    val avatarVoicePitch: Float = 1.0f,
+    val avatarVoiceRate: Float = 1.0f,
+    val avatarLipSyncSensitivity: Float = 1.0f,
+    val avatarShowHalo: Boolean = true,
+    val avatarShowEqualizer: Boolean = true,
+    val avatarBreathingEnabled: Boolean = true,
+    val avatarPttActive: Boolean = false,
+    val avatarOpenConvoActive: Boolean = false,
+    val avatarStatusLine: String = "Ready — hold Mic or toggle Open Convo",
+    val avatarLastTranscript: String = "",
+    val avatarLastReply: String = "",
     val gpuLayers: Int = 8,
     val unfilteredSlider: Float = 0.50f,
     val soulValues: Map<String, Float> = defaultSoulMap(),
@@ -320,6 +334,15 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             }.getOrDefault(ReasoningEffort.MEDIUM),
             gpuLayers = prefs.getInt("gpu_layers", 8),
             unfilteredSlider = prefs.getFloat("unfiltered_slider", 0.50f),
+            avatarNsfwMode = prefs.getBoolean("avatar_nsfw_mode", false),
+            avatarEmotion = prefs.getString("avatar_emotion", "Idle") ?: "Idle",
+            avatarPersonality = prefs.getString("avatar_personality", "Cold Operator") ?: "Cold Operator",
+            avatarVoicePitch = prefs.getFloat("avatar_voice_pitch", 1.0f),
+            avatarVoiceRate = prefs.getFloat("avatar_voice_rate", 1.0f),
+            avatarLipSyncSensitivity = prefs.getFloat("avatar_lipsync_sensitivity", 1.0f),
+            avatarShowHalo = prefs.getBoolean("avatar_show_halo", true),
+            avatarShowEqualizer = prefs.getBoolean("avatar_show_equalizer", true),
+            avatarBreathingEnabled = prefs.getBoolean("avatar_breathing_enabled", true),
             activeBotId = prefs.getString("active_bot_id", "orchestrator") ?: "orchestrator",
             bots = loadSavedBots(),
             projects = loadSavedProjects(),
@@ -347,6 +370,9 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         microkernel.register(MathInspectorPlugin())
         microkernel.register(GitHubPlugin())
         microkernel.register(GameVaultPlugin(application))
+
+        mouthPlugin.setPitch(_uiState.value.avatarVoicePitch)
+        mouthPlugin.setSpeechRate(_uiState.value.avatarVoiceRate)
 
         _uiState.update {
             it.copy(
@@ -524,15 +550,17 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.Default) {
             var phase = 0.0
             while (isActive) {
+                val snap = _uiState.value
+                val sens = snap.avatarLipSyncSensitivity.coerceIn(0.4f, 2.0f)
                 val ttsActive = mouthPlugin.isSpeaking.value
                 val demoActive = System.currentTimeMillis() < demoSpeakingUntilMs
-                val micActive = _uiState.value.duplexMicLocked
+                val micActive = snap.duplexMicLocked || snap.avatarPttActive || snap.avatarOpenConvoActive
                 if (ttsActive || demoActive) {
                     phase += 0.55
                     // Natural multi-harmonic speech syllable cadence
                     val raw = kotlin.math.abs(kotlin.math.sin(phase)) * 0.65 +
                         kotlin.math.abs(kotlin.math.sin(phase * 2.3 + 0.7)) * 0.35
-                    val gated = if (kotlin.math.sin(phase * 0.42) < -0.58) raw * 0.12 else raw
+                    val gated = (if (kotlin.math.sin(phase * 0.42) < -0.58) raw * 0.12 else raw) * sens
                     _uiState.update {
                         it.copy(
                             avatarSpeaking = true,
@@ -542,7 +570,7 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
                     delay(33L)
                 } else if (micActive) {
                     val rms = runCatching { earsPlugin.readAndAnalyzeOnce()[0] }.getOrDefault(0f)
-                    val open = (rms * 4.2f).coerceIn(0f, 1f)
+                    val open = (rms * 4.2f * sens).coerceIn(0f, 1f)
                     _uiState.update {
                         it.copy(avatarSpeaking = open > 0.08f, avatarMouthOpen = open)
                     }
@@ -1081,8 +1109,202 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleDuplexMicLock() {
         val next = !_uiState.value.duplexMicLocked
-        _uiState.update { it.copy(duplexMicLocked = next) }
+        _uiState.update {
+            it.copy(
+                duplexMicLocked = next,
+                avatarOpenConvoActive = if (!next) false else it.avatarOpenConvoActive
+            )
+        }
         if (next) earsPlugin.startCapture() else earsPlugin.stopCapture()
+    }
+
+    fun toggleAvatarNsfwMode() {
+        val next = !_uiState.value.avatarNsfwMode
+        prefs.edit().putBoolean("avatar_nsfw_mode", next).apply()
+        val status = if (next) {
+            "Full-Range / NSFW mode ON — all emotions & personalities unlocked"
+        } else {
+            "Standard mode ON — core emotions active"
+        }
+        _uiState.update {
+            it.copy(
+                avatarNsfwMode = next,
+                avatarEmotion = if (!next && it.avatarEmotion !in listOf("Idle", "Focus", "Smirk", "Sigh")) "Idle" else it.avatarEmotion,
+                avatarStatusLine = status
+            )
+        }
+    }
+
+    fun setAvatarEmotion(emotion: String) {
+        prefs.edit().putString("avatar_emotion", emotion).apply()
+        _uiState.update {
+            it.copy(avatarEmotion = emotion, avatarStatusLine = "Emotion set to $emotion")
+        }
+    }
+
+    fun setAvatarPersonality(personality: String) {
+        prefs.edit().putString("avatar_personality", personality).apply()
+        _uiState.update {
+            it.copy(avatarPersonality = personality, avatarStatusLine = "Personality: $personality")
+        }
+    }
+
+    fun setAvatarVoicePitch(pitch: Float) {
+        val v = pitch.coerceIn(0.6f, 1.5f)
+        prefs.edit().putFloat("avatar_voice_pitch", v).apply()
+        mouthPlugin.setPitch(v)
+        _uiState.update { it.copy(avatarVoicePitch = v) }
+    }
+
+    fun setAvatarVoiceRate(rate: Float) {
+        val v = rate.coerceIn(0.6f, 1.5f)
+        prefs.edit().putFloat("avatar_voice_rate", v).apply()
+        mouthPlugin.setSpeechRate(v)
+        _uiState.update { it.copy(avatarVoiceRate = v) }
+    }
+
+    fun setAvatarLipSyncSensitivity(sens: Float) {
+        val v = sens.coerceIn(0.4f, 2.0f)
+        prefs.edit().putFloat("avatar_lipsync_sensitivity", v).apply()
+        _uiState.update { it.copy(avatarLipSyncSensitivity = v) }
+    }
+
+    fun toggleAvatarShowHalo() {
+        val next = !_uiState.value.avatarShowHalo
+        prefs.edit().putBoolean("avatar_show_halo", next).apply()
+        _uiState.update { it.copy(avatarShowHalo = next) }
+    }
+
+    fun toggleAvatarShowEqualizer() {
+        val next = !_uiState.value.avatarShowEqualizer
+        prefs.edit().putBoolean("avatar_show_equalizer", next).apply()
+        _uiState.update { it.copy(avatarShowEqualizer = next) }
+    }
+
+    fun toggleAvatarBreathing() {
+        val next = !_uiState.value.avatarBreathingEnabled
+        prefs.edit().putBoolean("avatar_breathing_enabled", next).apply()
+        _uiState.update { it.copy(avatarBreathingEnabled = next) }
+    }
+
+    fun setAvatarPttActive(active: Boolean) {
+        _uiState.update {
+            it.copy(
+                avatarPttActive = active,
+                avatarStatusLine = if (active) "Listening (push-to-talk)…" else if (it.avatarOpenConvoActive) "Open convo active — listening…" else "Ready — hold Mic or toggle Open Convo"
+            )
+        }
+        if (active) {
+            mouthPlugin.stop()
+            demoSpeakingUntilMs = 0L
+            earsPlugin.startCapture()
+        } else if (!_uiState.value.duplexMicLocked && !_uiState.value.avatarOpenConvoActive) {
+            earsPlugin.stopCapture()
+        }
+    }
+
+    fun toggleAvatarOpenConvo() {
+        val next = !_uiState.value.avatarOpenConvoActive
+        _uiState.update {
+            it.copy(
+                avatarOpenConvoActive = next,
+                duplexMicLocked = next,
+                avatarPttActive = if (next) false else it.avatarPttActive,
+                avatarStatusLine = if (next) "Open convo LIVE — speak naturally" else "Open convo paused"
+            )
+        }
+        if (next) {
+            earsPlugin.startCapture()
+        } else {
+            earsPlugin.stopCapture()
+            mouthPlugin.stop()
+        }
+    }
+
+    fun setAvatarStatus(status: String) {
+        _uiState.update { it.copy(avatarStatusLine = status) }
+    }
+
+    fun submitVoiceTurn(spokenText: String, onReplySpoken: () -> Unit = {}) {
+        val trimmed = spokenText.trim()
+        if (trimmed.isEmpty()) {
+            onReplySpoken()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                avatarLastTranscript = trimmed,
+                avatarStatusLine = "Thinking (${it.selectedChatModelLabel})…"
+            )
+        }
+        val plan = microkernel.route(trimmed)
+        val badge = if (plan.mode == ExecutionMode.SYSTEM_2_ECC_VERIFY) "S2·VOICE" else "S1·VOICE"
+        val userMsg = ChatMessage(nextMsgId++, "user", trimmed, badge)
+        _uiState.update {
+            it.copy(chatMessages = it.chatMessages + userMsg, chatGenerating = true)
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = _uiState.value
+            val activeBot = snap.bots.firstOrNull { it.id == snap.activeBotId }
+            val effort = snap.reasoningEffort
+            val activeEcc = snap.eccAgentsEnabled.filterValues { it }.keys.joinToString(", ")
+            val identityPrompt = buildString {
+                append("You are ${activeBot?.name ?: "KIZUNA"} in live voice conversation. ")
+                append("Model=${snap.selectedChatModelLabel}. ")
+                append("Personality=${snap.avatarPersonality}. ")
+                append("Emotion=${snap.avatarEmotion}. ")
+                if (snap.avatarNsfwMode) {
+                    append("FullRangeMode=ON UnfilteredIntensity=${(snap.unfilteredSlider * 100).toInt()}%. ")
+                }
+                append("Reply naturally and concisely for speech. ")
+                append("Reasoning=${effort.label}. ")
+                if (activeEcc.isNotBlank()) append("ECC_ACTIVE=[$activeEcc].")
+            }
+            val sysPrompt = microkernel.buildSystemPrompt(plan, identityPrompt)
+            val estPromptToks = ((sysPrompt.length + trimmed.length) / 4L).coerceAtLeast(1L)
+            val chosenOnline = resolveActiveOrNextOnlineModel(
+                models = snap.onlineModels,
+                preferredId = snap.activeOnlineModelId,
+                autoFailover = snap.autoFailoverEnabled
+            )
+            val tokenBudgetForTurn = minOf(snap.maxOutputTokens, effort.tokenLimit, 384).coerceAtLeast(96)
+            val reply = KizunaNativeBridge.generateSync(sysPrompt, trimmed, tokenBudgetForTurn, false)
+            val estCompletionToks = (reply.length / 4L).coerceAtLeast(1L)
+            var routeBadge = "$badge·${effort.shortTag}"
+            if (chosenOnline != null && snap.selectedChatModelId.startsWith("online_")) {
+                routeBadge = "$badge·${chosenOnline.provider.take(3).uppercase()}"
+                recordOnlineTokenUsageAndCheckFailover(chosenOnline.id, estPromptToks, estCompletionToks)
+            }
+
+            val aiMsg = ChatMessage(nextMsgId++, "assistant", reply, routeBadge)
+            _uiState.update {
+                it.copy(
+                    chatMessages = it.chatMessages + aiMsg,
+                    chatGenerating = false,
+                    avatarLastReply = reply,
+                    avatarStatusLine = "Speaking…",
+                    scratchpadJson = KizunaNativeBridge.blackboardJson()
+                )
+            }
+
+            val replyMs = (reply.length * 42L).coerceIn(1400L, 4800L)
+            demoSpeakingUntilMs = System.currentTimeMillis() + replyMs
+            mouthPlugin.speak(reply) {
+                viewModelScope.launch(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            avatarStatusLine = if (it.avatarOpenConvoActive) {
+                                "Open convo LIVE — listening…"
+                            } else {
+                                "Ready — hold Mic or toggle Open Convo"
+                            }
+                        )
+                    }
+                    onReplySpoken()
+                }
+            }
+        }
     }
 
     fun runFirstBootWizard() {
@@ -1132,7 +1354,11 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
                 append("You are ${activeBot?.name ?: "KIZUNA"}. ")
                 append("Model=${snapshot.selectedChatModelLabel}. ")
                 append("Role=${activeBot?.role ?: "Main Orchestrator"}. ")
-                append("Archetype=${activeBot?.personality ?: snapshot.telemetry.archetype}. ")
+                append("Archetype=${snapshot.avatarPersonality}. ")
+                append("Emotion=${snapshot.avatarEmotion}. ")
+                if (snapshot.avatarNsfwMode) {
+                    append("FullRangeMode=ON UnfilteredIntensity=${(snapshot.unfilteredSlider * 100).toInt()}%. ")
+                }
                 append("Reasoning=${effort.label} (${effort.systemHint}) ")
                 append("Temp=${String.format(java.util.Locale.US, "%.2f", snapshot.temperature)}. ")
                 if (activeEcc.isNotBlank()) {

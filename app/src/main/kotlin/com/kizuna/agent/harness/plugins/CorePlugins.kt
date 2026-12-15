@@ -117,6 +117,9 @@ class MouthPlugin(context: Context) : AgentPlugin {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var voicePitch = 1.0f
+    private var speechRate = 1.0f
+    private var onDoneCallback: (() -> Unit)? = null
     private val _isSpeaking = kotlinx.coroutines.flow.MutableStateFlow(false)
     val isSpeaking: kotlinx.coroutines.flow.StateFlow<Boolean> = _isSpeaking
 
@@ -124,16 +127,24 @@ class MouthPlugin(context: Context) : AgentPlugin {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.US
+                tts?.setPitch(voicePitch)
+                tts?.setSpeechRate(speechRate)
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         _isSpeaking.value = true
                     }
                     override fun onDone(utteranceId: String?) {
                         _isSpeaking.value = false
+                        val cb = onDoneCallback
+                        onDoneCallback = null
+                        cb?.invoke()
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         _isSpeaking.value = false
+                        val cb = onDoneCallback
+                        onDoneCallback = null
+                        cb?.invoke()
                     }
                 })
                 ttsReady = true
@@ -141,21 +152,44 @@ class MouthPlugin(context: Context) : AgentPlugin {
         }
     }
 
-    fun speak(text: String) {
-        if (!enabled) return
+    fun setPitch(pitch: Float) {
+        voicePitch = pitch.coerceIn(0.6f, 1.5f)
+        tts?.setPitch(voicePitch)
+    }
+
+    fun setSpeechRate(rate: Float) {
+        speechRate = rate.coerceIn(0.6f, 1.5f)
+        tts?.setSpeechRate(speechRate)
+    }
+
+    fun speak(text: String, onDone: (() -> Unit)? = null) {
+        if (!enabled) {
+            onDone?.invoke()
+            return
+        }
         val stripped = text.replace(Regex("\\[[A-Z_:]+]"), "").trim()
-        if (stripped.isEmpty()) return
+        if (stripped.isEmpty()) {
+            onDone?.invoke()
+            return
+        }
         if (ttsReady) {
+            onDoneCallback = onDone
+            tts?.setPitch(voicePitch)
+            tts?.setSpeechRate(speechRate)
             tts?.speak(stripped, TextToSpeech.QUEUE_FLUSH, null, "kizuna_utt_${System.currentTimeMillis()}")
+        } else {
+            onDone?.invoke()
         }
     }
 
     fun stop() {
+        onDoneCallback = null
         tts?.stop()
         _isSpeaking.value = false
     }
 
     fun shutdown() {
+        onDoneCallback = null
         _isSpeaking.value = false
         tts?.shutdown()
         tts = null

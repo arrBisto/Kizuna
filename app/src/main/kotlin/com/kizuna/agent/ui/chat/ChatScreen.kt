@@ -106,6 +106,7 @@ import com.kizuna.agent.ui.theme.OledDangerRed
 import com.kizuna.agent.ui.theme.OledGlassFillElevated
 import com.kizuna.agent.ui.theme.OledPureBlack
 import com.kizuna.agent.ui.theme.OledTextPrimary
+import com.kizuna.agent.ui.components.ModelSelectorSheet
 import com.kizuna.agent.ui.theme.OledTextSecondary
 import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
@@ -143,7 +144,6 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val modelSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val reasoningSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -661,110 +661,13 @@ fun ChatScreen(
     }
 
     if (modelSheetOpen) {
-        ModalBottomSheet(
-            onDismissRequest = { modelSheetOpen = false },
-            sheetState = modelSheetState,
-            containerColor = Color(0xFF0A0E14),
-            contentColor = OledTextPrimary
-        ) {
-            val sections = listOf(
-                ModelBucket.ONLINE to NeonCyan,
-                ModelBucket.OFFLINE to NeonEmerald,
-                ModelBucket.UNCENSORED_ONLINE to NeonRose,
-                ModelBucket.UNCENSORED_OFFLINE to NeonAmber
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SELECT AI MODEL",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = accent.primary
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            modelSheetOpen = false
-                            onNavigate(KizunaRoute.API_MODELS)
-                        },
-                        modifier = Modifier.height(40.dp)
-                    ) {
-                        Text("API Models", style = MaterialTheme.typography.labelSmall, color = accent.primary)
-                    }
-                }
-
-                sections.forEach { (bucket, color) ->
-                    val items = modelCatalog.filter { it.bucket == bucket }
-                    if (items.isNotEmpty() || bucket == ModelBucket.ONLINE) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NeonPillBadge(text = bucket.label.uppercase(), color = color)
-                            if (items.isEmpty()) {
-                                Text(
-                                    text = "No connected online API models yet — add OpenRouter, Gemini, etc. in API Models.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = OledTextSecondary,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                                )
-                            } else {
-                                items.forEach { choice ->
-                                    val selected = choice.id == state.selectedChatModelId
-                                    FrostedNeonCard(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("model_choice_${choice.id}"),
-                                        borderColor = if (selected) color else color.copy(alpha = 0.35f),
-                                        fillColor = if (selected) color.copy(alpha = 0.16f) else OledGlassFillElevated,
-                                        shape = RoundedCornerShape(14.dp),
-                                        onClick = {
-                                            onSelectModel(choice)
-                                            modelSheetOpen = false
-                                        }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = choice.name,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = OledTextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = choice.detail,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = OledTextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            if (selected) {
-                                                NeonPillBadge(text = "ACTIVE", color = color)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-        }
+        ModelSelectorSheet(
+            modelCatalog = modelCatalog,
+            selectedModelId = state.selectedChatModelId,
+            onSelectModel = onSelectModel,
+            onOpenApiModels = { onNavigate(KizunaRoute.API_MODELS) },
+            onDismiss = { modelSheetOpen = false }
+        )
     }
 
     if (reasoningSheetOpen) {
