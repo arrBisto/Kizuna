@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Biotech
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.FolderSpecial
@@ -83,10 +85,12 @@ import com.kizuna.agent.ui.theme.NeonCrimson
 import com.kizuna.agent.ui.theme.NeonCyan
 import com.kizuna.agent.ui.theme.NeonEmerald
 import com.kizuna.agent.ui.theme.NeonGold
+import com.kizuna.agent.ui.theme.NeonIndigo
 import com.kizuna.agent.ui.theme.NeonLime
 import com.kizuna.agent.ui.theme.NeonMagenta
 import com.kizuna.agent.ui.theme.NeonOrange
 import com.kizuna.agent.ui.theme.NeonPillBadge
+import com.kizuna.agent.ui.theme.NeonRose
 import com.kizuna.agent.ui.theme.NeonSky
 import com.kizuna.agent.ui.theme.NeonTeal
 import com.kizuna.agent.ui.theme.NeonViolet
@@ -115,6 +119,8 @@ private val launcherTiles = listOf(
     LauncherTile(KizunaRoute.LUA_PLUGINS, "Plugins", "Lua 5.4 & Native Ext", Icons.Rounded.DataObject, NeonMagenta, "launcher_tab_plugins"),
     LauncherTile(KizunaRoute.RAG_MEMORY, "Memory", "9-Domain sdot RAG", Icons.Rounded.Psychology, NeonTeal, "launcher_tab_memory"),
     LauncherTile(KizunaRoute.VAULT_GITHUB, "Vault", "TEE & GitHub Sync", Icons.Rounded.Shield, NeonLime, "launcher_tab_vault"),
+    LauncherTile(KizunaRoute.API_MODELS, "API Models", "Tokens & Auto-Failover", Icons.Rounded.CloudQueue, NeonIndigo, "launcher_tab_api_models"),
+    LauncherTile(KizunaRoute.REA_CRAFT, "REA & Craft", "MCP & SSIM Visual QA", Icons.Rounded.Compare, NeonRose, "launcher_tab_rea_craft"),
     LauncherTile(KizunaRoute.SENSES_LAB, "Lab", "Math, ELF & Net", Icons.Rounded.Biotech, NeonBlue, "launcher_tab_lab"),
     LauncherTile(KizunaRoute.SETTINGS, "Settings", "Soul Matrix & Theme", Icons.Rounded.Tune, NeonSky, "launcher_tab_settings")
 )
@@ -310,7 +316,7 @@ fun LauncherGrid(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Symmetrical 2x6 (12-tab) HD Multi-Tinted Frosted Neon Glass Grid
+            // Symmetrical 2x7 (14-tab) HD Multi-Tinted Frosted Neon Glass Grid
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

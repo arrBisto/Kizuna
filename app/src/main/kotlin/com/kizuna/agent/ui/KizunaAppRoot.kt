@@ -15,8 +15,10 @@ import com.kizuna.agent.ui.screens.BotCreatorScreen
 import com.kizuna.agent.ui.screens.BotsSwarmScreen
 import com.kizuna.agent.ui.screens.LabScreen
 import com.kizuna.agent.ui.screens.LuaIdeScreen
+import com.kizuna.agent.ui.screens.OnlineModelsScreen
 import com.kizuna.agent.ui.screens.ProjectsScreen
 import com.kizuna.agent.ui.screens.RagMemoryScreen
+import com.kizuna.agent.ui.screens.ReaCraftScreen
 import com.kizuna.agent.ui.screens.SettingsScreen
 import com.kizuna.agent.ui.screens.SkillsScreen
 import com.kizuna.agent.ui.screens.TerminalScreen
@@ -149,6 +151,34 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                     state = state,
                     onStoreSecret = { alias, secret, pin -> viewModel.storeVaultAlias(alias, secret, pin) },
                     onStartGitHubOAuth = { viewModel.startGitHubOAuth(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.REA_CRAFT -> ReaCraftScreen(
+                    state = state,
+                    onRunElf = { viewModel.runReaElf(it) },
+                    onRunHex = { viewModel.runReaHex(it) },
+                    onRunMcpCheck = { viewModel.runReaMcpCheck(it) },
+                    onCompareImages = { ref, cand, refName, candName ->
+                        viewModel.compareCraftImages(ref, cand, refName, candName)
+                    },
+                    onOpenLab = { viewModel.navigate(KizunaRoute.SENSES_LAB) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.API_MODELS -> OnlineModelsScreen(
+                    state = state,
+                    onAddModel = { provider, name, modelId, url, key, budget ->
+                        viewModel.addOnlineModel(provider, name, modelId, url, key, budget)
+                    },
+                    onToggleAutoFailover = { viewModel.toggleAutoFailover() },
+                    onSelectActive = { viewModel.selectActiveOnlineModel(it) },
+                    onToggleEnabled = { viewModel.toggleOnlineModelEnabled(it) },
+                    onMovePriority = { id, delta -> viewModel.moveOnlineModelPriority(id, delta) },
+                    onTriggerFailover = { viewModel.triggerOnlineFailover(it) },
+                    onResetModelTokens = { viewModel.resetOnlineModelTokens(it) },
+                    onResetAllTokens = { viewModel.resetAllOnlineTokens() },
+                    onDeleteModel = { viewModel.deleteOnlineModel(it) },
                     onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
                 )
 

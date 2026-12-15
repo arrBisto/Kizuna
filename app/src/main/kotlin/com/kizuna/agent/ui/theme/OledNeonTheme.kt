@@ -82,6 +82,8 @@ val NeonLime = Color(0xFF7BFF00)
 val NeonSky = Color(0xFF38BDF8)
 val NeonOrange = Color(0xFFFF6E2E)
 val NeonGold = Color(0xFFFFD166)
+val NeonRose = Color(0xFFFF4D94)
+val NeonIndigo = Color(0xFF7C83FF)
 
 val KizunaDisplayFont = FontFamily(
     Font(R.font.orbitron, FontWeight.Normal),

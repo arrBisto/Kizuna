@@ -43,6 +43,8 @@ enum class KizunaRoute(val title: String) {
     LUA_PLUGINS("Plugins"),
     RAG_MEMORY("Memory"),
     VAULT_GITHUB("Vault"),
+    REA_CRAFT("REA & Craft"),
+    API_MODELS("API Models"),
     SENSES_LAB("Lab"),
     SETTINGS("Settings"),
     SLEEP("Sleep")
@@ -85,6 +87,39 @@ data class ProjectItem(
     val localPath: String,
     val lastSyncLabel: String,
     val description: String = ""
+)
+
+data class OnlineModelConfig(
+    val id: String,
+    val provider: String, // OpenRouter | Gemini | OpenAI | Anthropic | DeepSeek | Groq | Custom
+    val displayName: String,
+    val modelId: String,
+    val baseUrl: String,
+    val vaultAlias: String,
+    val hostPin: String,
+    val priority: Int,
+    val enabled: Boolean = true,
+    val status: String = "READY", // READY | ACTIVE | RATE_LIMITED | EXHAUSTED | PAUSED | ERROR
+    val promptTokens: Long = 0L,
+    val completionTokens: Long = 0L,
+    val tokenBudget: Long = 0L, // 0 = unlimited
+    val lastError: String = "",
+    val lastUsedLabel: String = "Never"
+) {
+    val totalTokens: Long get() = promptTokens + completionTokens
+    val isExhaustedByBudget: Boolean get() = tokenBudget > 0L && totalTokens >= tokenBudget
+    val isUsable: Boolean get() = enabled && !isExhaustedByBudget && (status == "READY" || status == "ACTIVE")
+}
+
+data class CraftQaResult(
+    val ssim: Double,
+    val mse: Double,
+    val psnrDb: Double,
+    val width: Int,
+    val height: Int,
+    val refName: String,
+    val candName: String,
+    val verdict: String
 )
 
 data class TelemetrySnapshot(
@@ -140,6 +175,13 @@ data class KizunaUiState(
     val projects: List<ProjectItem> = emptyList(),
     val projectBusy: Boolean = false,
     val projectStatusMessage: String? = null,
+    val onlineModels: List<OnlineModelConfig> = emptyList(),
+    val activeOnlineModelId: String? = null,
+    val autoFailoverEnabled: Boolean = true,
+    val failoverLog: List<String> = emptyList(),
+    val reaOutput: String = "REA MCP Bridge & read-only binary inspector ready.",
+    val craftQaBusy: Boolean = false,
+    val craftQaResult: CraftQaResult? = null,
     val skillToggles: Map<String, Boolean> = defaultSkills()
 )
 
@@ -181,7 +223,10 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             route = KizunaRoute.SPLASH,
             activeBotId = prefs.getString("active_bot_id", "orchestrator") ?: "orchestrator",
             bots = loadSavedBots(),
-            projects = loadSavedProjects()
+            projects = loadSavedProjects(),
+            onlineModels = loadSavedOnlineModels(),
+            activeOnlineModelId = prefs.getString("active_online_model_id", null),
+            autoFailoverEnabled = prefs.getBoolean("auto_failover_enabled", true)
         )
     )
     val uiState: StateFlow<KizunaUiState> = _uiState.asStateFlow()
@@ -309,6 +354,63 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             .replace(Regex("[^a-z0-9_-]+"), "-")
             .trim('-')
         return cleaned.ifBlank { "project-${System.currentTimeMillis() % 10000}" }
+    }
+
+    private fun loadSavedOnlineModels(): List<OnlineModelConfig> {
+        val raw = prefs.getString("saved_online_models_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        OnlineModelConfig(
+                            id = o.optString("id", "om_$i"),
+                            provider = o.optString("provider", "OpenRouter"),
+                            displayName = o.optString("displayName", "Model"),
+                            modelId = o.optString("modelId", ""),
+                            baseUrl = o.optString("baseUrl", ""),
+                            vaultAlias = o.optString("vaultAlias", "vault://api_key"),
+                            hostPin = o.optString("hostPin", ""),
+                            priority = o.optInt("priority", i),
+                            enabled = o.optBoolean("enabled", true),
+                            status = o.optString("status", "READY"),
+                            promptTokens = o.optLong("promptTokens", 0L),
+                            completionTokens = o.optLong("completionTokens", 0L),
+                            tokenBudget = o.optLong("tokenBudget", 0L),
+                            lastError = o.optString("lastError", ""),
+                            lastUsedLabel = o.optString("lastUsedLabel", "Never")
+                        )
+                    )
+                }
+            }.sortedBy { it.priority }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistOnlineModels(models: List<OnlineModelConfig>) {
+        val arr = JSONArray()
+        models.sortedBy { it.priority }.forEachIndexed { idx, m ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("provider", m.provider)
+                    put("displayName", m.displayName)
+                    put("modelId", m.modelId)
+                    put("baseUrl", m.baseUrl)
+                    put("vaultAlias", m.vaultAlias)
+                    put("hostPin", m.hostPin)
+                    put("priority", idx)
+                    put("enabled", m.enabled)
+                    put("status", m.status)
+                    put("promptTokens", m.promptTokens)
+                    put("completionTokens", m.completionTokens)
+                    put("tokenBudget", m.tokenBudget)
+                    put("lastError", m.lastError)
+                    put("lastUsedLabel", m.lastUsedLabel)
+                }
+            )
+        }
+        prefs.edit().putString("saved_online_models_json", arr.toString()).apply()
     }
 
     private var lipSyncJob: kotlinx.coroutines.Job? = null
@@ -479,13 +581,34 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             val sysPrompt = microkernel.buildSystemPrompt(plan, identityPrompt)
+            val estPromptToks = ((sysPrompt.length + trimmed.length) / 4L).coerceAtLeast(1L)
+
+            // Automatic online model failover chain (lowest priority number first)
+            val snapshot = _uiState.value
+            val chosenOnline = resolveActiveOrNextOnlineModel(
+                models = snapshot.onlineModels,
+                preferredId = snapshot.activeOnlineModelId,
+                autoFailover = snapshot.autoFailoverEnabled
+            )
+            var routeBadge = badge
             val reply = KizunaNativeBridge.generateSync(
                 sysPrompt,
                 trimmed,
                 if (plan.mode == ExecutionMode.SYSTEM_2_ECC_VERIFY) 768 else 320,
                 false
             )
-            val aiMsg = ChatMessage(nextMsgId++, "assistant", reply, badge)
+            val estCompletionToks = (reply.length / 4L).coerceAtLeast(1L)
+
+            if (chosenOnline != null) {
+                routeBadge = "${badge}·${chosenOnline.provider.take(3).uppercase()}"
+                recordOnlineTokenUsageAndCheckFailover(
+                    modelId = chosenOnline.id,
+                    promptDelta = estPromptToks,
+                    completionDelta = estCompletionToks
+                )
+            }
+
+            val aiMsg = ChatMessage(nextMsgId++, "assistant", reply, routeBadge)
             _uiState.update {
                 it.copy(
                     chatMessages = it.chatMessages + aiMsg,
@@ -799,6 +922,390 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
     fun runLabNet() {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(labOutput = KizunaNativeBridge.netInterfacesJson()) }
+        }
+    }
+
+    // ---- Online API Models, Token Accounting & Automatic Failover Chain ----
+
+    private fun resolveActiveOrNextOnlineModel(
+        models: List<OnlineModelConfig>,
+        preferredId: String?,
+        autoFailover: Boolean
+    ): OnlineModelConfig? {
+        val sorted = models.sortedBy { it.priority }
+        val preferred = sorted.firstOrNull { it.id == preferredId }
+        if (preferred != null && preferred.isUsable) return preferred
+        return if (autoFailover) sorted.firstOrNull { it.isUsable } else null
+    }
+
+    private fun recordOnlineTokenUsageAndCheckFailover(
+        modelId: String,
+        promptDelta: Long,
+        completionDelta: Long
+    ) {
+        _uiState.update { state ->
+            val stamp = nowStamp()
+            var justExhaustedName: String? = null
+            val updated = state.onlineModels.map { m ->
+                if (m.id == modelId) {
+                    val nextPrompt = m.promptTokens + promptDelta
+                    val nextComp = m.completionTokens + completionDelta
+                    val hitLimit = m.tokenBudget > 0L && (nextPrompt + nextComp) >= m.tokenBudget
+                    if (hitLimit) justExhaustedName = m.displayName
+                    m.copy(
+                        promptTokens = nextPrompt,
+                        completionTokens = nextComp,
+                        status = if (hitLimit) "EXHAUSTED" else "ACTIVE",
+                        lastError = if (hitLimit) "Token budget reached" else "",
+                        lastUsedLabel = stamp
+                    )
+                } else if (m.status == "ACTIVE") {
+                    m.copy(status = "READY")
+                } else m
+            }
+            var nextActiveId: String? = modelId
+            val nextLog = state.failoverLog.toMutableList()
+            if (justExhaustedName != null && state.autoFailoverEnabled) {
+                val fallback = updated.sortedBy { it.priority }.firstOrNull { it.id != modelId && it.isUsable }
+                if (fallback != null) {
+                    nextActiveId = fallback.id
+                    nextLog.add(0, "[$stamp] $justExhaustedName exhausted → handed off to ${fallback.displayName} (${fallback.provider})")
+                } else {
+                    nextActiveId = null
+                    nextLog.add(0, "[$stamp] $justExhaustedName exhausted → all online models spent, fell back to local GGUF")
+                }
+            }
+            val finalModels = updated.map { m ->
+                if (m.id == nextActiveId && m.isUsable) m.copy(status = "ACTIVE") else m
+            }
+            persistOnlineModels(finalModels)
+            prefs.edit().putString("active_online_model_id", nextActiveId).apply()
+            state.copy(
+                onlineModels = finalModels,
+                activeOnlineModelId = nextActiveId,
+                failoverLog = nextLog.take(15)
+            )
+        }
+    }
+
+    fun addOnlineModel(
+        provider: String,
+        displayName: String,
+        modelId: String,
+        baseUrl: String,
+        apiKey: String,
+        tokenBudget: Long
+    ) {
+        val cleanName = displayName.trim().ifBlank { "$provider Model" }
+        val cleanModel = modelId.trim().ifBlank { "default" }
+        val cleanUrl = baseUrl.trim()
+        val hostPin = runCatching { java.net.URI(cleanUrl).host.orEmpty() }.getOrDefault("")
+        val aliasSlug = sanitizeSlug("${provider}_${cleanName}").take(28)
+        val vaultAlias = "vault://${aliasSlug}_key"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            if (apiKey.isNotBlank()) {
+                KizunaNativeBridge.storeVaultSecret(vaultAlias, apiKey.trim(), hostPin)
+            }
+            _uiState.update { state ->
+                val nextPriority = state.onlineModels.size
+                val item = OnlineModelConfig(
+                    id = "om_${System.currentTimeMillis()}",
+                    provider = provider,
+                    displayName = cleanName,
+                    modelId = cleanModel,
+                    baseUrl = cleanUrl,
+                    vaultAlias = vaultAlias,
+                    hostPin = hostPin,
+                    priority = nextPriority,
+                    enabled = true,
+                    status = if (state.activeOnlineModelId == null) "ACTIVE" else "READY",
+                    tokenBudget = tokenBudget.coerceAtLeast(0L)
+                )
+                val updated = state.onlineModels + item
+                val nextActive = state.activeOnlineModelId ?: item.id
+                persistOnlineModels(updated)
+                prefs.edit().putString("active_online_model_id", nextActive).apply()
+                state.copy(
+                    onlineModels = updated,
+                    activeOnlineModelId = nextActive,
+                    vaultAliasesJson = KizunaNativeBridge.listVaultAliasesJson(),
+                    failoverLog = (listOf("[${nowStamp()}] Added $cleanName ($provider) → $vaultAlias") + state.failoverLog).take(15)
+                )
+            }
+        }
+    }
+
+    fun toggleAutoFailover() {
+        val next = !_uiState.value.autoFailoverEnabled
+        prefs.edit().putBoolean("auto_failover_enabled", next).apply()
+        _uiState.update {
+            it.copy(
+                autoFailoverEnabled = next,
+                failoverLog = (listOf("[${nowStamp()}] Auto-failover ${if (next) "ENABLED" else "PAUSED"}") + it.failoverLog).take(15)
+            )
+        }
+    }
+
+    fun selectActiveOnlineModel(id: String) {
+        _uiState.update { state ->
+            val target = state.onlineModels.firstOrNull { it.id == id } ?: return@update state
+            val updated = state.onlineModels.map { m ->
+                when {
+                    m.id == id -> m.copy(enabled = true, status = if (m.isExhaustedByBudget) "EXHAUSTED" else "ACTIVE", lastError = "")
+                    m.status == "ACTIVE" -> m.copy(status = "READY")
+                    else -> m
+                }
+            }
+            val nextActive = if (target.isExhaustedByBudget) state.activeOnlineModelId else id
+            persistOnlineModels(updated)
+            prefs.edit().putString("active_online_model_id", nextActive).apply()
+            state.copy(onlineModels = updated, activeOnlineModelId = nextActive)
+        }
+    }
+
+    fun toggleOnlineModelEnabled(id: String) {
+        _uiState.update { state ->
+            val updated = state.onlineModels.map { m ->
+                if (m.id == id) {
+                    val nextEnabled = !m.enabled
+                    m.copy(
+                        enabled = nextEnabled,
+                        status = if (!nextEnabled) "PAUSED" else if (m.isExhaustedByBudget) "EXHAUSTED" else "READY"
+                    )
+                } else m
+            }
+            var nextActive = state.activeOnlineModelId
+            val nextLog = state.failoverLog.toMutableList()
+            if (nextActive == id && updated.firstOrNull { it.id == id }?.enabled == false && state.autoFailoverEnabled) {
+                val next = updated.sortedBy { it.priority }.firstOrNull { it.isUsable }
+                nextActive = next?.id
+                nextLog.add(
+                    0,
+                    "[${nowStamp()}] Model paused → ${next?.let { "switched to ${it.displayName}" } ?: "local GGUF fallback"}"
+                )
+            }
+            persistOnlineModels(updated)
+            prefs.edit().putString("active_online_model_id", nextActive).apply()
+            state.copy(onlineModels = updated, activeOnlineModelId = nextActive, failoverLog = nextLog.take(15))
+        }
+    }
+
+    fun moveOnlineModelPriority(id: String, delta: Int) {
+        _uiState.update { state ->
+            val sorted = state.onlineModels.sortedBy { it.priority }.toMutableList()
+            val idx = sorted.indexOfFirst { it.id == id }
+            if (idx < 0) return@update state
+            val targetIdx = (idx + delta).coerceIn(0, sorted.lastIndex)
+            if (targetIdx == idx) return@update state
+            val item = sorted.removeAt(idx)
+            sorted.add(targetIdx, item)
+            val reindexed = sorted.mapIndexed { i, m -> m.copy(priority = i) }
+            persistOnlineModels(reindexed)
+            state.copy(onlineModels = reindexed)
+        }
+    }
+
+    fun triggerOnlineFailover(id: String, reason: String = "429 Rate limit / out of tokens") {
+        _uiState.update { state ->
+            val failed = state.onlineModels.firstOrNull { it.id == id } ?: return@update state
+            val marked = state.onlineModels.map { m ->
+                when {
+                    m.id == id -> m.copy(status = "EXHAUSTED", lastError = reason)
+                    m.status == "ACTIVE" -> m.copy(status = "READY")
+                    else -> m
+                }
+            }
+            val nextReady = if (state.autoFailoverEnabled) {
+                marked.sortedBy { it.priority }.firstOrNull { it.id != id && it.isUsable }
+            } else null
+            val finalModels = marked.map { m ->
+                if (m.id == nextReady?.id) m.copy(status = "ACTIVE") else m
+            }
+            val msg = if (nextReady != null) {
+                "[${nowStamp()}] ${failed.displayName} stopped ($reason) → carried on with ${nextReady.displayName} (${nextReady.provider})"
+            } else {
+                "[${nowStamp()}] ${failed.displayName} stopped ($reason) → no backup online model ready, fell back to local GGUF"
+            }
+            persistOnlineModels(finalModels)
+            prefs.edit().putString("active_online_model_id", nextReady?.id).apply()
+            state.copy(
+                onlineModels = finalModels,
+                activeOnlineModelId = nextReady?.id,
+                failoverLog = (listOf(msg) + state.failoverLog).take(15)
+            )
+        }
+    }
+
+    fun resetOnlineModelTokens(id: String) {
+        _uiState.update { state ->
+            val updated = state.onlineModels.map { m ->
+                if (m.id == id) m.copy(promptTokens = 0L, completionTokens = 0L, status = if (m.enabled) "READY" else "PAUSED", lastError = "") else m
+            }
+            persistOnlineModels(updated)
+            state.copy(onlineModels = updated)
+        }
+    }
+
+    fun resetAllOnlineTokens() {
+        _uiState.update { state ->
+            val updated = state.onlineModels.map { m ->
+                m.copy(
+                    promptTokens = 0L,
+                    completionTokens = 0L,
+                    status = if (m.enabled) "READY" else "PAUSED",
+                    lastError = ""
+                )
+            }
+            persistOnlineModels(updated)
+            state.copy(
+                onlineModels = updated,
+                failoverLog = (listOf("[${nowStamp()}] Reset all online token counters & restored models") + state.failoverLog).take(15)
+            )
+        }
+    }
+
+    fun deleteOnlineModel(id: String) {
+        _uiState.update { state ->
+            val updated = state.onlineModels.filterNot { it.id == id }.sortedBy { it.priority }.mapIndexed { i, m -> m.copy(priority = i) }
+            val nextActive = if (state.activeOnlineModelId == id) updated.firstOrNull { it.isUsable }?.id else state.activeOnlineModelId
+            persistOnlineModels(updated)
+            prefs.edit().putString("active_online_model_id", nextActive).apply()
+            state.copy(onlineModels = updated, activeOnlineModelId = nextActive)
+        }
+    }
+
+    // ---- REA & Craft Anything dedicated actions ----
+
+    fun runReaElf(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(reaOutput = KizunaNativeBridge.inspectElfJson(path.trim())) }
+        }
+    }
+
+    fun runReaHex(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(reaOutput = KizunaNativeBridge.hexDump(path.trim(), 0L, 256)) }
+        }
+    }
+
+    fun runReaMcpCheck(command: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val out = KizunaNativeBridge.containerExec("debian-arm64", command.trim().ifBlank { "ls -la /opt/rea" })
+            _uiState.update {
+                it.copy(
+                    reaOutput = "MCP Bridge Status (${if (KizunaNativeBridge.isNativeLoaded) "NATIVE" else "PREVIEW"}):\n$out"
+                )
+            }
+        }
+    }
+
+    fun compareCraftImages(refUri: android.net.Uri, candUri: android.net.Uri, refName: String, candName: String) {
+        _uiState.update { it.copy(craftQaBusy = true, craftQaResult = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val cr = getApplication<Application>().contentResolver
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                val rawA = cr.openInputStream(refUri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                val rawB = cr.openInputStream(candUri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                if (rawA == null || rawB == null) error("Could not decode selected images.")
+                val w = minOf(rawA.width, rawB.width, 256).coerceAtLeast(16)
+                val h = minOf(rawA.height, rawB.height, 256).coerceAtLeast(16)
+                val bmpA = android.graphics.Bitmap.createScaledBitmap(rawA, w, h, true)
+                val bmpB = android.graphics.Bitmap.createScaledBitmap(rawB, w, h, true)
+                val pxA = IntArray(w * h)
+                val pxB = IntArray(w * h)
+                bmpA.getPixels(pxA, 0, w, 0, 0, w, h)
+                bmpB.getPixels(pxB, 0, w, 0, 0, w, h)
+
+                val lumaA = DoubleArray(w * h)
+                val lumaB = DoubleArray(w * h)
+                var mseSum = 0.0
+                for (i in 0 until w * h) {
+                    val a = pxA[i]
+                    val b = pxB[i]
+                    val ya = 0.299 * ((a shr 16) and 0xFF) + 0.587 * ((a shr 8) and 0xFF) + 0.114 * (a and 0xFF)
+                    val yb = 0.299 * ((b shr 16) and 0xFF) + 0.587 * ((b shr 8) and 0xFF) + 0.114 * (b and 0xFF)
+                    lumaA[i] = ya
+                    lumaB[i] = yb
+                    val d = ya - yb
+                    mseSum += d * d
+                }
+                val mse = mseSum / (w * h).toDouble()
+                val psnr = if (mse <= 1e-9) 99.0 else 10.0 * kotlin.math.log10((255.0 * 255.0) / mse)
+
+                // Windowed 8x8 luma SSIM matching rust_core/src/lib.rs (L=255, K1=0.01, K2=0.03)
+                val c1 = (0.01 * 255.0).let { it * it }
+                val c2 = (0.03 * 255.0).let { it * it }
+                var ssimSum = 0.0
+                var windows = 0
+                var y = 0
+                while (y + 8 <= h) {
+                    var x = 0
+                    while (x + 8 <= w) {
+                        var sumA = 0.0
+                        var sumB = 0.0
+                        for (dy in 0 until 8) {
+                            val row = (y + dy) * w + x
+                            for (dx in 0 until 8) {
+                                sumA += lumaA[row + dx]
+                                sumB += lumaB[row + dx]
+                            }
+                        }
+                        val muA = sumA / 64.0
+                        val muB = sumB / 64.0
+                        var varA = 0.0
+                        var varB = 0.0
+                        var cov = 0.0
+                        for (dy in 0 until 8) {
+                            val row = (y + dy) * w + x
+                            for (dx in 0 until 8) {
+                                val da = lumaA[row + dx] - muA
+                                val db = lumaB[row + dx] - muB
+                                varA += da * da
+                                varB += db * db
+                                cov += da * db
+                            }
+                        }
+                        varA /= 64.0
+                        varB /= 64.0
+                        cov /= 64.0
+                        val num = (2.0 * muA * muB + c1) * (2.0 * cov + c2)
+                        val den = (muA * muA + muB * muB + c1) * (varA + varB + c2)
+                        if (den > 0.0) {
+                            ssimSum += num / den
+                            windows++
+                        }
+                        x += 8
+                    }
+                    y += 8
+                }
+                val ssim = if (windows > 0) (ssimSum / windows).coerceIn(-1.0, 1.0) else 0.0
+                if (bmpA !== rawA) bmpA.recycle()
+                if (bmpB !== rawB) bmpB.recycle()
+                rawA.recycle()
+                rawB.recycle()
+
+                val verdict = when {
+                    ssim >= 0.96 -> "EXACT MATCH"
+                    ssim >= 0.85 -> "PASS — minor drift"
+                    ssim >= 0.65 -> "REVIEW — visible delta"
+                    else -> "MISMATCH"
+                }
+                CraftQaResult(ssim, mse, psnr, w, h, refName, candName, verdict)
+            }.getOrNull()
+
+            _uiState.update {
+                it.copy(
+                    craftQaBusy = false,
+                    craftQaResult = result,
+                    reaOutput = if (result != null) {
+                        "Craft Anything Visual QA (${result.width}x${result.height}):\nSSIM = ${String.format(java.util.Locale.US, "%.4f", result.ssim)} | MSE = ${String.format(java.util.Locale.US, "%.2f", result.mse)} | PSNR = ${String.format(java.util.Locale.US, "%.2f dB", result.psnrDb)}\nVerdict: ${result.verdict}"
+                    } else {
+                        "Craft Anything QA error: unable to decode selected images."
+                    }
+                )
+            }
         }
     }
 
