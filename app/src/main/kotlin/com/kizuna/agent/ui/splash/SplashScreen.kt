@@ -85,7 +85,6 @@ private data class FogPuff(
     val ryFrac: Float,
     val driftSpeed: Float,
     val phase: Float,
-    val isEmerald: Boolean,
     val alpha: Float
 )
 
@@ -93,83 +92,87 @@ private data class FogPuff(
 fun SplashScreen(
     onEnter: () -> Unit
 ) {
-    // Staggered entrance reveals
     val titleAlpha = remember { Animatable(0f) }
     val titleSlide = remember { Animatable(-24f) }
     val bgAlpha = remember { Animatable(0f) }
     val ctaAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        bgAlpha.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
+        bgAlpha.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(Unit) {
         titleAlpha.animateTo(1f, tween(700, delayMillis = 120, easing = FastOutSlowInEasing))
         titleSlide.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 200f))
     }
     LaunchedEffect(Unit) {
-        ctaAlpha.animateTo(1f, tween(700, delayMillis = 520, easing = FastOutSlowInEasing))
+        ctaAlpha.animateTo(1f, tween(650, delayMillis = 480, easing = FastOutSlowInEasing))
     }
 
     val infinite = rememberInfiniteTransition(label = "kizuna_splash_fx")
     val ringSpin by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(20000, easing = LinearEasing), RepeatMode.Restart),
         label = "rune_spin"
     )
     val fogTime by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 6.283185f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
         label = "fog_drift"
     )
     val emberTime by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(6200, easing = LinearEasing), RepeatMode.Restart),
         label = "ember_rise"
     )
     val pulse by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "emerald_pulse"
     )
-    val ctaPulse by infinite.animateFloat(
-        initialValue = 0.68f,
+    val waveExpand by infinite.animateFloat(
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1150, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
+        label = "wave_expand"
+    )
+    val ctaPulse by infinite.animateFloat(
+        initialValue = 0.70f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "cta_pulse"
     )
     val traceTravel by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
         label = "circuit_pulse"
     )
 
     val embers = remember {
-        List(32) { i ->
+        List(38) { i ->
             EmeraldEmber(
-                xFrac = ((i * 31 + 7) % 100) / 100f,
-                speed = 0.65f + ((i * 13) % 9) * 0.1f,
+                xFrac = ((i * 29 + 11) % 100) / 100f,
+                speed = 0.65f + ((i * 17) % 10) * 0.1f,
                 radius = 1.8f + (i % 4) * 1.4f,
-                phase = (i * 0.19f) % 1f,
-                driftAmp = 14f + (i % 5) * 6f
+                phase = (i * 0.16f) % 1f,
+                driftAmp = 16f + (i % 5) * 6f
             )
         }
     }
 
+    // Pure soft emerald smoke/mist wisps — ZERO hard black rectangle!
     val fogPuffs = remember {
         listOf(
-            FogPuff(0.12f, 0.90f, 0.52f, 0.18f, 1.0f, 0.0f, true, 0.28f),
-            FogPuff(0.55f, 0.94f, 0.62f, 0.20f, -1.0f, 1.4f, true, 0.24f),
-            FogPuff(0.88f, 0.89f, 0.54f, 0.19f, 1.0f, 2.7f, true, 0.22f),
-            FogPuff(0.32f, 0.97f, 0.58f, 0.17f, -1.0f, 3.8f, false, 0.82f),
-            FogPuff(0.72f, 0.96f, 0.56f, 0.18f, 1.0f, 5.1f, false, 0.80f),
-            FogPuff(0.05f, 0.83f, 0.44f, 0.14f, 1.0f, 2.1f, true, 0.18f),
-            FogPuff(0.92f, 0.82f, 0.45f, 0.15f, -1.0f, 4.3f, true, 0.18f),
-            FogPuff(0.46f, 0.86f, 0.50f, 0.15f, 1.0f, 0.9f, true, 0.20f)
+            FogPuff(0.14f, 0.90f, 0.56f, 0.16f, 1.0f, 0.0f, 0.24f),
+            FogPuff(0.54f, 0.95f, 0.64f, 0.17f, -1.0f, 1.5f, 0.20f),
+            FogPuff(0.86f, 0.89f, 0.56f, 0.16f, 1.0f, 2.8f, 0.22f),
+            FogPuff(0.08f, 0.82f, 0.44f, 0.12f, 1.0f, 2.1f, 0.14f),
+            FogPuff(0.92f, 0.80f, 0.46f, 0.12f, -1.0f, 4.3f, 0.15f),
+            FogPuff(0.42f, 0.87f, 0.52f, 0.13f, 1.0f, 0.9f, 0.15f)
         )
     }
 
@@ -182,7 +185,7 @@ fun SplashScreen(
             .clickable(interactionSource = interaction, indication = null, onClick = onEnter)
             .testTag("splash_root")
     ) {
-        // 1. Clean Emerald Rune + Circuit Artwork (Lilith-OS completely cropped & faded into #000000)
+        // 1. Seamless full-height emerald rune + circuit artwork (no Lilith-OS, no seam!)
         Image(
             painter = painterResource(id = R.drawable.img_kizuna_splash_bg),
             contentDescription = "KIZUNA emerald rune splash artwork",
@@ -192,14 +195,15 @@ fun SplashScreen(
                 .fillMaxSize()
                 .graphicsLayer {
                     alpha = bgAlpha.value
-                    val s = 1.02f + pulse * 0.025f
+                    val s = 1.02f + pulse * 0.028f
                     scaleX = s
                     scaleY = s
                     translationY = -pulse * 6f
                 }
         )
 
-        // 2. Animated green background layer: pulsing emerald aura, rotating rune arcs, circuit sparks & embers
+        // 2. Animated green background energy: pulsing aura, expanding energy rings,
+        //    rotating rune circle, bilateral circuit sparks & drifting emerald embers
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -210,181 +214,156 @@ fun SplashScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        NeonEmerald.copy(alpha = 0.16f + 0.12f * pulse),
-                        Color(0xFF00A859).copy(alpha = 0.08f * pulse),
+                        NeonEmerald.copy(alpha = 0.22f + 0.14f * pulse),
+                        Color(0xFF00A859).copy(alpha = 0.10f * pulse),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = w * (0.72f + 0.08f * pulse)
+                    radius = w * (0.76f + 0.10f * pulse)
                 ),
-                radius = w * (0.72f + 0.08f * pulse),
+                radius = w * (0.76f + 0.10f * pulse),
                 center = Offset(cx, cy),
                 blendMode = BlendMode.Screen
             )
 
-            // Rotating glowing dashed rune ring echoing the background magic circle
-            val ringR = w * 0.46f
+            // Expanding sonar-like emerald energy ripple
+            val waveR = w * (0.22f + waveExpand * 0.62f)
+            val waveAlpha = (1f - waveExpand) * 0.32f
+            drawCircle(
+                color = NeonEmerald.copy(alpha = waveAlpha),
+                radius = waveR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.5f),
+                blendMode = BlendMode.Screen
+            )
+
+            // Counter-rotating glowing rune arcs echoing the background magic circle
+            val ringR = w * 0.45f
             rotate(degrees = ringSpin, pivot = Offset(cx, cy)) {
                 drawCircle(
-                    color = NeonEmerald.copy(alpha = 0.28f + 0.14f * pulse),
+                    color = NeonEmerald.copy(alpha = 0.34f + 0.16f * pulse),
                     radius = ringR,
                     center = Offset(cx, cy),
                     style = Stroke(
-                        width = 2.2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(22f, 18f, 6f, 14f))
+                        width = 2.4f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 16f, 8f, 14f))
                     ),
                     blendMode = BlendMode.Screen
                 )
             }
-            rotate(degrees = -ringSpin * 1.35f, pivot = Offset(cx, cy)) {
+            rotate(degrees = -ringSpin * 1.45f, pivot = Offset(cx, cy)) {
                 drawCircle(
-                    color = Color(0xFF39FF9E).copy(alpha = 0.20f + 0.10f * pulse),
-                    radius = ringR * 0.86f,
+                    color = Color(0xFF4BFFAD).copy(alpha = 0.26f + 0.12f * pulse),
+                    radius = ringR * 0.85f,
                     center = Offset(cx, cy),
                     style = Stroke(
-                        width = 1.4f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 30f))
+                        width = 1.6f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 26f))
                     ),
                     blendMode = BlendMode.Screen
                 )
+                for (k in 0 until 6) {
+                    val ang = (k * 60.0) * PI / 180.0
+                    val px = cx + (cos(ang) * ringR * 0.85f).toFloat()
+                    val py = cy + (sin(ang) * ringR * 0.85f).toFloat()
+                    drawCircle(
+                        color = Color(0xFFD6FFEC).copy(alpha = 0.72f + 0.25f * pulse),
+                        radius = 4f + 2f * pulse,
+                        center = Offset(px, py),
+                        blendMode = BlendMode.Screen
+                    )
+                }
             }
 
-            // Animated neon circuit-board pulse streaks along the right edge
-            val traceXs = listOf(w * 0.84f, w * 0.89f, w * 0.94f)
+            // Animated neon circuit-board energy pulses shooting upward along BOTH sides
+            val traceXs = listOf(w * 0.06f, w * 0.12f, w * 0.84f, w * 0.89f, w * 0.94f)
             traceXs.forEachIndexed { idx, tx ->
-                val headY = h * (0.85f - ((traceTravel + idx * 0.31f) % 1f) * 0.78f)
+                val headY = h * (0.92f - ((traceTravel + idx * 0.23f) % 1f) * 0.84f)
                 drawLine(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, NeonEmerald.copy(alpha = 0.65f), Color.Transparent),
-                        startY = headY + 90f,
-                        endY = headY - 90f
+                        colors = listOf(Color.Transparent, NeonEmerald.copy(alpha = 0.75f), Color.Transparent),
+                        startY = headY + 95f,
+                        endY = headY - 95f
                     ),
-                    start = Offset(tx, headY + 90f),
-                    end = Offset(tx, headY - 90f),
+                    start = Offset(tx, headY + 95f),
+                    end = Offset(tx, headY - 95f),
                     strokeWidth = 3f,
                     blendMode = BlendMode.Screen
                 )
                 drawCircle(
-                    color = Color(0xFFB8FFE0).copy(alpha = 0.85f),
-                    radius = 4f,
+                    color = Color(0xFFD6FFEC).copy(alpha = 0.9f),
+                    radius = 4.2f,
                     center = Offset(tx, headY - 12f),
                     blendMode = BlendMode.Screen
                 )
             }
 
-            // Rising glowing emerald firefly embers & bokeh sparks
+            // Rising glowing emerald firefly embers & bright bokeh sparks
             embers.forEach { em ->
                 val p = (emberTime * em.speed + em.phase) % 1f
                 val py = h * (1.02f - p * 1.06f)
                 val px = w * em.xFrac + sin(p * 6.283f + em.phase * 10f) * em.driftAmp
-                val a = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.85f
+                val a = sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.90f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFD6FFEC).copy(alpha = a),
-                            NeonEmerald.copy(alpha = a * 0.65f),
+                            Color(0xFFE0FFF2).copy(alpha = a),
+                            NeonEmerald.copy(alpha = a * 0.7f),
                             Color.Transparent
                         ),
                         center = Offset(px, py),
-                        radius = em.radius * 3.2f
+                        radius = em.radius * 3.5f
                     ),
-                    radius = em.radius * 3.2f,
+                    radius = em.radius * 3.5f,
                     center = Offset(px, py),
                     blendMode = BlendMode.Screen
                 )
             }
 
-            // Top dark subtle vignette so "KIZUNA" title pops razor sharp
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        OledPureBlack.copy(alpha = 0.72f),
-                        OledPureBlack.copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = h * 0.22f
-                ),
-                topLeft = Offset.Zero,
-                size = Size(w, h * 0.22f)
-            )
-        }
-
-        // 3. Billowing Animated Volumetric Smoke / Fog Effect across the bottom
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Grounded dark OLED fog bed
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.55f to OledPureBlack.copy(alpha = 0.76f),
-                    1.0f to OledPureBlack.copy(alpha = 0.96f)
-                ),
-                topLeft = Offset(0f, h * 0.68f),
-                size = Size(w, h * 0.32f)
-            )
-
-            // Rolling overlapping smoke plumes (emerald mist + deep shadow swirls)
+            // Soft feathered emerald mist plumes at bottom (no hard box edges!)
             fogPuffs.forEach { puff ->
-                val dx = sin(fogTime * puff.driftSpeed + puff.phase) * w * 0.10f
-                val dy = cos(fogTime * 0.85f + puff.phase) * h * 0.022f
+                val dx = sin(fogTime * puff.driftSpeed + puff.phase) * w * 0.12f
+                val dy = cos(fogTime * 0.9f + puff.phase) * h * 0.025f
                 val center = Offset(w * puff.baseX + dx, h * puff.baseYFrac + dy)
                 val rx = w * puff.rxFrac
                 val ry = h * puff.ryFrac
-                val coreColor = if (puff.isEmerald) {
-                    Color(0xFF00D97E).copy(alpha = puff.alpha * (0.85f + 0.3f * pulse))
-                } else {
-                    Color(0xFF030D09).copy(alpha = puff.alpha)
-                }
-                val midColor = if (puff.isEmerald) {
-                    Color(0xFF004D2E).copy(alpha = puff.alpha * 0.45f)
-                } else {
-                    OledPureBlack.copy(alpha = puff.alpha * 0.55f)
-                }
-
-                // Draw horizontally stretched soft radial fog cloud
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(coreColor, midColor, Color.Transparent),
+                        colors = listOf(
+                            Color(0xFF00E676).copy(alpha = puff.alpha * (0.80f + 0.35f * pulse)),
+                            Color(0xFF005C36).copy(alpha = puff.alpha * 0.45f),
+                            Color.Transparent
+                        ),
                         center = center,
                         radius = rx
                     ),
                     topLeft = Offset(center.x - rx, center.y - ry),
                     size = Size(rx * 2f, ry * 2f),
-                    blendMode = if (puff.isEmerald) BlendMode.Screen else BlendMode.SrcOver
-                )
-            }
-
-            // Extra rising green mist tongues curling up near left & right corners
-            for (side in 0..1) {
-                val baseX = if (side == 0) w * 0.12f else w * 0.88f
-                val sway = sin(fogTime + side * 2.5f) * w * 0.06f
-                val cy = h * (0.76f + 0.03f * cos(fogTime * 1.2f + side))
-                val r = w * 0.34f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            NeonEmerald.copy(alpha = 0.16f + 0.06f * pulse),
-                            Color.Transparent
-                        ),
-                        center = Offset(baseX + sway, cy),
-                        radius = r
-                    ),
-                    radius = r,
-                    center = Offset(baseX + sway, cy),
                     blendMode = BlendMode.Screen
                 )
             }
+
+            // Soft top vignette (explicit startY=0f, endY=h*0.20f) so KIZUNA reads ultra sharp
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        OledPureBlack.copy(alpha = 0.62f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = h * 0.20f
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, h * 0.20f)
+            )
         }
 
-        // 4. TOP MIDDLE — Glowing "KIZUNA" title
+        // 3. TOP MIDDLE — Glowing "KIZUNA" title
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 20.dp, start = 20.dp, end = 20.dp)
+                .padding(top = 18.dp, start = 20.dp, end = 20.dp)
                 .graphicsLayer {
                     alpha = titleAlpha.value
                     translationY = titleSlide.value
@@ -395,11 +374,11 @@ fun SplashScreen(
                 text = "KIZUNA",
                 style = MaterialTheme.typography.displaySmall.copy(
                     fontFamily = KizunaDisplayFont,
-                    fontSize = 44.sp,
+                    fontSize = 42.sp,
                     letterSpacing = 12.sp,
                     fontWeight = FontWeight.Bold,
                     shadow = Shadow(
-                        color = NeonEmerald.copy(alpha = 0.92f),
+                        color = NeonEmerald.copy(alpha = 0.95f),
                         offset = Offset.Zero,
                         blurRadius = 32f
                     )
@@ -435,7 +414,7 @@ fun SplashScreen(
             }
         }
 
-        // 5. BOTTOM — Frosted Emerald "TAP TO ENTER" floating inside the animated fog
+        // 4. BOTTOM — Frosted Emerald "TAP TO ENTER" floating inside pure animated smoke
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -453,7 +432,7 @@ fun SplashScreen(
                         Brush.horizontalGradient(
                             colors = listOf(
                                 NeonEmerald.copy(alpha = 0.24f * ctaPulse),
-                                Color(0xFF0A1F16).copy(alpha = 0.65f),
+                                Color(0xFF0A2016).copy(alpha = 0.58f),
                                 NeonEmerald.copy(alpha = 0.24f * ctaPulse)
                             )
                         )
@@ -463,7 +442,7 @@ fun SplashScreen(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 NeonEmerald.copy(alpha = ctaPulse),
-                                Color(0xFFD6FFEC).copy(alpha = 0.65f),
+                                Color(0xFFD6FFEC).copy(alpha = 0.68f),
                                 NeonEmerald.copy(alpha = ctaPulse)
                             )
                         ),
@@ -499,7 +478,7 @@ fun SplashScreen(
                         modifier = Modifier
                             .size(22.dp)
                             .graphicsLayer {
-                                translationX = (ctaPulse - 0.68f) * 14f
+                                translationX = (ctaPulse - 0.70f) * 14f
                             }
                     )
                 }

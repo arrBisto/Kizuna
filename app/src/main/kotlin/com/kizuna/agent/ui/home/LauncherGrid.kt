@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,17 +36,18 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeviceThermostat
+import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Healing
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -79,8 +82,10 @@ import com.kizuna.agent.ui.theme.NeonBlue
 import com.kizuna.agent.ui.theme.NeonCrimson
 import com.kizuna.agent.ui.theme.NeonCyan
 import com.kizuna.agent.ui.theme.NeonEmerald
+import com.kizuna.agent.ui.theme.NeonGold
 import com.kizuna.agent.ui.theme.NeonLime
 import com.kizuna.agent.ui.theme.NeonMagenta
+import com.kizuna.agent.ui.theme.NeonOrange
 import com.kizuna.agent.ui.theme.NeonPillBadge
 import com.kizuna.agent.ui.theme.NeonSky
 import com.kizuna.agent.ui.theme.NeonTeal
@@ -103,6 +108,8 @@ private val launcherTiles = listOf(
     LauncherTile(KizunaRoute.CHAT, "Chat", "S1/S2 Hybrid Brain", Icons.Rounded.Forum, NeonCyan, "launcher_tab_chat"),
     LauncherTile(KizunaRoute.AVATAR, "Avatar", "3D VRM After-Hours", Icons.Rounded.ViewInAr, NeonEmerald, "launcher_tab_avatar"),
     LauncherTile(KizunaRoute.BOTS_SWARM, "Swarm", "1→2→3→4 Agents", Icons.Rounded.Hub, NeonViolet, "launcher_tab_swarm"),
+    LauncherTile(KizunaRoute.BOT_CREATOR, "Bot Studio", "Build Custom Bots", Icons.Rounded.SmartToy, NeonOrange, "launcher_tab_bot_creator"),
+    LauncherTile(KizunaRoute.PROJECTS, "Projects", "Local & GitHub Repos", Icons.Rounded.FolderSpecial, NeonGold, "launcher_tab_projects"),
     LauncherTile(KizunaRoute.TERMINAL, "Terminal", "Debian & Sandbox", Icons.Rounded.Terminal, NeonCrimson, "launcher_tab_terminal"),
     LauncherTile(KizunaRoute.SKILLS, "Skills", "ECC & Rig Playbooks", Icons.Rounded.AutoAwesome, NeonAmber, "launcher_tab_skills"),
     LauncherTile(KizunaRoute.LUA_PLUGINS, "Plugins", "Lua 5.4 & Native Ext", Icons.Rounded.DataObject, NeonMagenta, "launcher_tab_plugins"),
@@ -138,21 +145,23 @@ fun LauncherGrid(
             FrostedNeonCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
-                borderColor = NeonEmerald.copy(alpha = 0.70f),
+                    .heightIn(min = 128.dp),
+                borderColor = NeonEmerald.copy(alpha = 0.72f),
                 tintColor = NeonEmerald,
                 tintStrength = 0.16f,
                 shape = RoundedCornerShape(22.dp),
                 onClick = { onNavigate(KizunaRoute.AVATAR) }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 128.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
                         verticalArrangement = Arrangement.Center
                     ) {
                         Row(
@@ -163,8 +172,8 @@ fun LauncherGrid(
                                 text = "KIZUNA",
                                 style = MaterialTheme.typography.displaySmall.copy(
                                     fontFamily = KizunaDisplayFont,
-                                    fontSize = 23.sp,
-                                    letterSpacing = 4.5.sp,
+                                    fontSize = 22.sp,
+                                    letterSpacing = 4.sp,
                                     shadow = Shadow(
                                         color = NeonEmerald.copy(alpha = 0.7f),
                                         offset = Offset.Zero,
@@ -174,25 +183,58 @@ fun LauncherGrid(
                                 color = OledTextPrimary,
                                 maxLines = 1
                             )
-                            IconButton(
-                                onClick = onSleepClick,
+                            // Sleek beveled emerald Self-Heal pill
+                            Box(
                                 modifier = Modifier
-                                    .size(40.dp)
                                     .minimumInteractiveComponentSize()
-                                    .testTag("launcher_sleep_button")
-                                    .clip(CircleShape)
-                                    .background(NeonViolet.copy(alpha = 0.22f))
-                                    .border(1.dp, NeonViolet.copy(alpha = 0.72f), CircleShape)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                NeonEmerald.copy(alpha = 0.28f),
+                                                NeonTeal.copy(alpha = 0.14f)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.horizontalGradient(
+                                            listOf(
+                                                NeonEmerald.copy(alpha = 0.90f),
+                                                Color.White.copy(alpha = 0.45f),
+                                                NeonTeal.copy(alpha = 0.75f)
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                    .clickable(onClick = onSleepClick)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("launcher_sleep_button"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NightsStay,
-                                    contentDescription = "Start Sleep & Self-Heal",
-                                    tint = NeonViolet,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Healing,
+                                        contentDescription = "Start Self-Heal & Sleep Consolidation",
+                                        tint = NeonEmerald,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "HEAL",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = OledTextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "${tel.archetype}  •  ${tel.mood}",
                             style = MaterialTheme.typography.bodySmall,
@@ -200,7 +242,7 @@ fun LauncherGrid(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         NeonPillBadge(
                             text = if (tel.nativeLoaded) "ARM64 NATIVE" else "PREVIEW BRIDGE",
                             color = if (tel.nativeLoaded) OledSuccessGreen else accent.primary
@@ -210,9 +252,9 @@ fun LauncherGrid(
                     // User's custom anime portrait floating inside hero frosted card
                     Box(
                         modifier = Modifier
-                            .width(106.dp)
-                            .fillMaxSize()
-                            .padding(end = 6.dp, top = 2.dp),
+                            .width(108.dp)
+                            .height(126.dp)
+                            .padding(end = 6.dp, top = 4.dp),
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         Image(
@@ -268,12 +310,12 @@ fun LauncherGrid(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Symmetrical 2x5 (10-tab) HD Multi-Tinted Frosted Neon Glass Grid
+            // Symmetrical 2x6 (12-tab) HD Multi-Tinted Frosted Neon Glass Grid
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(11.dp),
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
-                contentPadding = PaddingValues(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -285,7 +327,7 @@ fun LauncherGrid(
                             targetValue = 1f,
                             animationSpec = tween(
                                 durationMillis = 320,
-                                delayMillis = index * 38,
+                                delayMillis = index * 32,
                                 easing = FastOutSlowInEasing
                             )
                         )
@@ -294,10 +336,10 @@ fun LauncherGrid(
                     FrostedNeonCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1.44f)
+                            .aspectRatio(1.56f)
                             .graphicsLayer {
                                 alpha = reveal.value
-                                translationY = (1f - reveal.value) * 20f
+                                translationY = (1f - reveal.value) * 18f
                             }
                             .testTag(tile.tag),
                         borderColor = tile.tint.copy(alpha = 0.80f),

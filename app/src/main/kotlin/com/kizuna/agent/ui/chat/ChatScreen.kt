@@ -1,5 +1,6 @@
 package com.kizuna.agent.ui.chat
 
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
@@ -70,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -112,11 +115,13 @@ fun ChatScreen(
     onNavigate: (KizunaRoute) -> Unit,
     onHomeClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val accent = LocalKizunaAccent.current
     var draft by remember { mutableStateOf("") }
     var actionTrayOpen by remember { mutableStateOf(false) }
     var scratchpadOpen by remember { mutableStateOf(false) }
     var attachedNote by remember { mutableStateOf<String?>(null) }
+    var attachedFileContent by remember { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -126,6 +131,61 @@ fun ChatScreen(
     ) { uri ->
         if (uri != null) {
             attachedNote = "Vision frame queued: ${uri.lastPathSegment ?: "image"}"
+            attachedFileContent = null
+            actionTrayOpen = false
+        }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            var displayName = uri.lastPathSegment ?: "file"
+            var sizeBytes = -1L
+            runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) {
+                            displayName = cursor.getString(nameIdx) ?: displayName
+                        }
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            sizeBytes = cursor.getLong(sizeIdx)
+                        }
+                    }
+                }
+            }
+            val sizeLabel = when {
+                sizeBytes >= 1024L * 1024L -> String.format(Locale.US, " (%.1f MB)", sizeBytes / (1024f * 1024f))
+                sizeBytes >= 1024L -> "${sizeBytes / 1024L} KB"
+                sizeBytes > 0L -> "$sizeBytes B"
+                else -> ""
+            }
+            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+            val textExts = setOf(
+                "txt", "md", "json", "kt", "java", "cpp", "h", "hpp", "c", "rs",
+                "py", "js", "ts", "xml", "gradle", "kts", "gd", "gbnf", "csv",
+                "yaml", "yml", "toml", "sh", "log", "ini", "cfg", "html", "css", "sql"
+            )
+            val snippet = if (ext in textExts) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val buf = ByteArray(20480)
+                        val read = stream.read(buf)
+                        if (read > 0) String(buf, 0, read, Charsets.UTF_8) else null
+                    }
+                }.getOrNull()
+            } else null
+
+            attachedNote = "File: $displayName${if (sizeLabel.isNotBlank()) " · $sizeLabel" else ""}"
+            attachedFileContent = snippet
             actionTrayOpen = false
         }
     }
@@ -248,7 +308,7 @@ fun ChatScreen(
                 }
             }
 
-            // Optional attached vision badge
+            // Optional attached vision/file badge
             AnimatedVisibility(visible = attachedNote != null) {
                 Row(
                     modifier = Modifier
@@ -256,11 +316,18 @@ fun ChatScreen(
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NeonPillBadge(text = attachedNote.orEmpty(), color = accent.secondary)
+                    NeonPillBadge(
+                        text = attachedNote.orEmpty(),
+                        color = if (attachedFileContent != null) NeonEmerald else accent.secondary,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
-                        onClick = { attachedNote = null },
-                        modifier = Modifier.size(28.dp)
+                        onClick = {
+                            attachedNote = null
+                            attachedFileContent = null
+                        },
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -284,23 +351,26 @@ fun ChatScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        ActionTrayChip(Icons.Filled.Image, "Vision") {
+                        ActionTrayChip(Icons.Filled.Image, "Vision", Modifier.weight(1f), "chat_attach_image_button") {
                             photoPicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }
-                        ActionTrayChip(Icons.Filled.Face, "Avatar") {
+                        ActionTrayChip(Icons.Filled.AttachFile, "File", Modifier.weight(1f), "chat_attach_file_button") {
+                            documentPicker.launch(arrayOf("*/*"))
+                        }
+                        ActionTrayChip(Icons.Filled.Face, "Avatar", Modifier.weight(1f), "chat_tray_avatar_button") {
                             actionTrayOpen = false
                             onNavigate(KizunaRoute.AVATAR)
                         }
-                        ActionTrayChip(Icons.Filled.Science, "Lab") {
+                        ActionTrayChip(Icons.Filled.Science, "Lab", Modifier.weight(1f), "chat_tray_lab_button") {
                             actionTrayOpen = false
                             onNavigate(KizunaRoute.SENSES_LAB)
                         }
-                        ActionTrayChip(Icons.Filled.Bedtime, "Sleep") {
+                        ActionTrayChip(Icons.Filled.Bedtime, "Sleep", Modifier.weight(1f), "chat_tray_sleep_button") {
                             actionTrayOpen = false
                             onNavigate(KizunaRoute.SLEEP)
                         }
@@ -379,26 +449,38 @@ fun ChatScreen(
                         )
                     }
 
+                    val canSend = draft.isNotBlank() || attachedNote != null
                     IconButton(
                         onClick = {
-                            val payload = if (attachedNote != null) "[$attachedNote]\n$draft" else draft
+                            val payload = buildString {
+                                if (attachedNote != null) {
+                                    append("[$attachedNote]\n")
+                                }
+                                if (!attachedFileContent.isNullOrBlank()) {
+                                    append("```text\n")
+                                    append(attachedFileContent)
+                                    append("\n```\n")
+                                }
+                                append(draft)
+                            }.trim()
                             if (payload.isNotBlank()) {
                                 onSend(payload)
                                 draft = ""
                                 attachedNote = null
+                                attachedFileContent = null
                             }
                         },
-                        enabled = !state.chatGenerating && (draft.isNotBlank() || attachedNote != null),
+                        enabled = !state.chatGenerating && canSend,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("chat_send_button")
                             .clip(CircleShape)
-                            .background(accent.primary.copy(alpha = if (draft.isNotBlank()) 0.92f else 0.18f))
+                            .background(accent.primary.copy(alpha = if (canSend) 0.92f else 0.18f))
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send message",
-                            tint = if (draft.isNotBlank()) OledPureBlack else accent.primary
+                            tint = if (canSend) OledPureBlack else accent.primary
                         )
                     }
                 }
@@ -558,14 +640,17 @@ private fun ChatBubble(msg: ChatMessage) {
 private fun ActionTrayChip(
     icon: ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
+    testTag: String = "",
     onClick: () -> Unit
 ) {
     val accent = LocalKizunaAccent.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
@@ -575,6 +660,12 @@ private fun ActionTrayChip(
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = OledTextPrimary)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = OledTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

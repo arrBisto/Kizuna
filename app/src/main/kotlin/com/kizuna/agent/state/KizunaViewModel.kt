@@ -36,6 +36,8 @@ enum class KizunaRoute(val title: String) {
     CHAT("Chat"),
     AVATAR("Avatar"),
     BOTS_SWARM("Swarm"),
+    BOT_CREATOR("Bot Studio"),
+    PROJECTS("Projects"),
     TERMINAL("Terminal"),
     SKILLS("Skills"),
     LUA_PLUGINS("Plugins"),
@@ -69,7 +71,20 @@ data class BotConfig(
     val enabled: Boolean,
     val isOnline: Boolean,
     val modelOrAlias: String,
-    val personality: String
+    val personality: String,
+    val systemPrompt: String = ""
+)
+
+data class ProjectItem(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val source: String, // local | github
+    val repoUrl: String = "",
+    val branch: String = "main",
+    val localPath: String,
+    val lastSyncLabel: String,
+    val description: String = ""
 )
 
 data class TelemetrySnapshot(
@@ -120,7 +135,11 @@ data class KizunaUiState(
     val sleepPercent: Int = 0,
     val sleepStage: String = "Standby",
     val sleepDetail: String = "Tap Begin Sleep to consolidate memory, reindex RAG, and save WAL snapshot.",
+    val activeBotId: String = "orchestrator",
     val bots: List<BotConfig> = defaultBots(),
+    val projects: List<ProjectItem> = emptyList(),
+    val projectBusy: Boolean = false,
+    val projectStatusMessage: String? = null,
     val skillToggles: Map<String, Boolean> = defaultSkills()
 )
 
@@ -159,7 +178,10 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         KizunaUiState(
             setupComplete = prefs.getBoolean("setup_complete", false),
-            route = KizunaRoute.SPLASH
+            route = KizunaRoute.SPLASH,
+            activeBotId = prefs.getString("active_bot_id", "orchestrator") ?: "orchestrator",
+            bots = loadSavedBots(),
+            projects = loadSavedProjects()
         )
     )
     val uiState: StateFlow<KizunaUiState> = _uiState.asStateFlow()
@@ -186,6 +208,107 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         }
         startTelemetryPolling()
         startLipSyncObserver()
+    }
+
+    private fun loadSavedBots(): List<BotConfig> {
+        val raw = prefs.getString("saved_bots_json", null) ?: return defaultBots()
+        return runCatching {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return defaultBots()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        BotConfig(
+                            id = o.optString("id", "bot_$i"),
+                            name = o.optString("name", "Custom Bot"),
+                            role = o.optString("role", "Custom Worker"),
+                            enabled = o.optBoolean("enabled", true),
+                            isOnline = o.optBoolean("isOnline", false),
+                            modelOrAlias = o.optString("modelOrAlias", "Gemma-4-E4B-Q4_K_M.gguf"),
+                            personality = o.optString("personality", "Cold Operator"),
+                            systemPrompt = o.optString("systemPrompt", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(defaultBots())
+    }
+
+    private fun persistBots(bots: List<BotConfig>) {
+        val arr = JSONArray()
+        bots.forEach { b ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", b.id)
+                    put("name", b.name)
+                    put("role", b.role)
+                    put("enabled", b.enabled)
+                    put("isOnline", b.isOnline)
+                    put("modelOrAlias", b.modelOrAlias)
+                    put("personality", b.personality)
+                    put("systemPrompt", b.systemPrompt)
+                }
+            )
+        }
+        prefs.edit().putString("saved_bots_json", arr.toString()).apply()
+    }
+
+    private fun loadSavedProjects(): List<ProjectItem> {
+        val raw = prefs.getString("saved_projects_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        ProjectItem(
+                            id = o.optString("id", "proj_$i"),
+                            name = o.optString("name", "Untitled"),
+                            kind = o.optString("kind", "Android"),
+                            source = o.optString("source", "local"),
+                            repoUrl = o.optString("repoUrl", ""),
+                            branch = o.optString("branch", "main"),
+                            localPath = o.optString("localPath", ""),
+                            lastSyncLabel = o.optString("lastSyncLabel", "Created"),
+                            description = o.optString("description", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistProjects(projects: List<ProjectItem>) {
+        val arr = JSONArray()
+        projects.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("kind", p.kind)
+                    put("source", p.source)
+                    put("repoUrl", p.repoUrl)
+                    put("branch", p.branch)
+                    put("localPath", p.localPath)
+                    put("lastSyncLabel", p.lastSyncLabel)
+                    put("description", p.description)
+                }
+            )
+        }
+        prefs.edit().putString("saved_projects_json", arr.toString()).apply()
+    }
+
+    private fun nowStamp(): String {
+        val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US)
+        return fmt.format(java.util.Date())
+    }
+
+    private fun sanitizeSlug(name: String): String {
+        val cleaned = name.lowercase(java.util.Locale.US)
+            .replace(Regex("[^a-z0-9_-]+"), "-")
+            .trim('-')
+        return cleaned.ifBlank { "project-${System.currentTimeMillis() % 10000}" }
     }
 
     private var lipSyncJob: kotlinx.coroutines.Job? = null
@@ -346,10 +469,16 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            val sysPrompt = microkernel.buildSystemPrompt(
-                plan,
-                "You are KIZUNA. Archetype=${_uiState.value.telemetry.archetype}."
-            )
+            val activeBot = _uiState.value.bots.firstOrNull { it.id == _uiState.value.activeBotId }
+            val identityPrompt = buildString {
+                append("You are ${activeBot?.name ?: "KIZUNA"}. ")
+                append("Role=${activeBot?.role ?: "Main Orchestrator"}. ")
+                append("Archetype=${activeBot?.personality ?: _uiState.value.telemetry.archetype}.")
+                if (!activeBot?.systemPrompt.isNullOrBlank()) {
+                    append("\nCustom instructions: ${activeBot?.systemPrompt}")
+                }
+            }
+            val sysPrompt = microkernel.buildSystemPrompt(plan, identityPrompt)
             val reply = KizunaNativeBridge.generateSync(
                 sysPrompt,
                 trimmed,
@@ -373,24 +502,225 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun selectActiveBot(id: String) {
+        if (_uiState.value.bots.none { it.id == id }) return
+        prefs.edit().putString("active_bot_id", id).apply()
+        _uiState.update { state ->
+            val updatedBots = state.bots.map { if (it.id == id) it.copy(enabled = true) else it }
+            persistBots(updatedBots)
+            state.copy(activeBotId = id, bots = updatedBots)
+        }
+    }
+
     fun toggleBot(id: String) {
         _uiState.update { state ->
-            state.copy(bots = state.bots.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+            val updated = state.bots.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
+            persistBots(updated)
+            state.copy(bots = updated)
         }
     }
 
     fun addBot(name: String, role: String, modelOrAlias: String, isOnline: Boolean) {
+        addCustomBot(name, role, modelOrAlias, isOnline, "Cold Operator", "")
+    }
+
+    fun addCustomBot(
+        name: String,
+        role: String,
+        modelOrAlias: String,
+        isOnline: Boolean,
+        personality: String,
+        systemPrompt: String
+    ) {
         if (name.isBlank()) return
         val newBot = BotConfig(
             id = "bot_${System.currentTimeMillis()}",
             name = name.trim(),
-            role = role.ifBlank { "Custom Worker" },
+            role = role.trim().ifBlank { "Custom Worker" },
             enabled = true,
             isOnline = isOnline,
-            modelOrAlias = modelOrAlias.ifBlank { if (isOnline) "vault://openai_key" else "Gemma-4-E4B-Q4_K_M.gguf" },
-            personality = "Cold Operator"
+            modelOrAlias = modelOrAlias.trim().ifBlank {
+                if (isOnline) "vault://openai_key" else "Gemma-4-E4B-Q4_K_M.gguf"
+            },
+            personality = personality.ifBlank { "Cold Operator" },
+            systemPrompt = systemPrompt.trim()
         )
-        _uiState.update { it.copy(bots = it.bots + newBot) }
+        _uiState.update { state ->
+            val updated = state.bots + newBot
+            persistBots(updated)
+            state.copy(bots = updated)
+        }
+    }
+
+    fun deleteBot(id: String) {
+        if (id == "orchestrator") return
+        _uiState.update { state ->
+            val updated = state.bots.filterNot { it.id == id }
+            persistBots(updated)
+            val nextActive = if (state.activeBotId == id) "orchestrator" else state.activeBotId
+            prefs.edit().putString("active_bot_id", nextActive).apply()
+            state.copy(bots = updated, activeBotId = nextActive)
+        }
+    }
+
+    fun clearProjectStatus() {
+        _uiState.update { it.copy(projectStatusMessage = null) }
+    }
+
+    fun createLocalProject(name: String, kind: String, description: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val slug = sanitizeSlug(trimmed)
+            val dir = java.io.File(getApplication<Application>().filesDir, "workspace/projects/$slug")
+            runCatching {
+                dir.mkdirs()
+                val readme = java.io.File(dir, "README.md")
+                if (!readme.exists()) {
+                    readme.writeText("# $trimmed\n\nType: $kind\n${description.trim()}\n")
+                }
+            }
+            val item = ProjectItem(
+                id = "proj_${System.currentTimeMillis()}",
+                name = trimmed,
+                kind = kind.ifBlank { "Android" },
+                source = "local",
+                repoUrl = "",
+                branch = "main",
+                localPath = dir.absolutePath,
+                lastSyncLabel = "Created ${nowStamp()}",
+                description = description.trim()
+            )
+            _uiState.update { state ->
+                val updated = listOf(item) + state.projects
+                persistProjects(updated)
+                state.copy(
+                    projects = updated,
+                    projectStatusMessage = "Created local project '$trimmed' in workspace."
+                )
+            }
+        }
+    }
+
+    fun cloneGitHubProject(repoUrl: String, branch: String, description: String) {
+        val url = repoUrl.trim()
+        if (url.isEmpty()) return
+        val normalizedBranch = branch.trim().ifBlank { "main" }
+        val repoName = url.trimEnd('/').substringAfterLast('/').removeSuffix(".git").ifBlank { "github-repo" }
+        val slug = sanitizeSlug(repoName)
+        _uiState.update { it.copy(projectBusy = true, projectStatusMessage = "Pulling $repoName…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val dir = java.io.File(getApplication<Application>().filesDir, "workspace/projects/$slug")
+            runCatching { dir.mkdirs() }
+            val cmd = "mkdir -p /root/projects && git clone --depth 1 -b $normalizedBranch $url /root/projects/$slug"
+            val out = runCatching { KizunaNativeBridge.containerExec("debian-arm64", cmd) }.getOrDefault("")
+            val cloneConfirmed = out.contains("Cloning into", ignoreCase = true) ||
+                out.contains("done", ignoreCase = true)
+            val syncLabel = if (cloneConfirmed) {
+                "Pulled ${nowStamp()}"
+            } else {
+                "Linked ${nowStamp()} (pending git pull)"
+            }
+            val item = ProjectItem(
+                id = "proj_${System.currentTimeMillis()}",
+                name = repoName,
+                kind = detectProjectKind(repoName, description),
+                source = "github",
+                repoUrl = url,
+                branch = normalizedBranch,
+                localPath = dir.absolutePath,
+                lastSyncLabel = syncLabel,
+                description = description.trim().ifBlank { url }
+            )
+            _uiState.update { state ->
+                val updated = listOf(item) + state.projects
+                persistProjects(updated)
+                state.copy(
+                    projects = updated,
+                    projectBusy = false,
+                    projectStatusMessage = if (cloneConfirmed) {
+                        "Cloned $repoName ($normalizedBranch) from GitHub."
+                    } else {
+                        "Added $repoName. Open Terminal to complete git clone in Debian."
+                    }
+                )
+            }
+        }
+    }
+
+    fun syncProject(id: String) {
+        val target = _uiState.value.projects.firstOrNull { it.id == id } ?: return
+        _uiState.update { it.copy(projectBusy = true, projectStatusMessage = "Syncing ${target.name}…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val slug = sanitizeSlug(target.name)
+            val cmd = if (target.source == "github" && target.repoUrl.isNotBlank()) {
+                "if [ -d /root/projects/$slug/.git ]; then git -C /root/projects/$slug pull --ff-only; else git clone --depth 1 -b ${target.branch} ${target.repoUrl} /root/projects/$slug; fi"
+            } else {
+                "ls -la /root/projects/$slug"
+            }
+            val out = runCatching { KizunaNativeBridge.containerExec("debian-arm64", cmd) }.getOrDefault("")
+            val label = "Synced ${nowStamp()}"
+            _uiState.update { state ->
+                val updated = state.projects.map {
+                    if (it.id == id) it.copy(lastSyncLabel = label) else it
+                }
+                persistProjects(updated)
+                state.copy(
+                    projects = updated,
+                    projectBusy = false,
+                    projectStatusMessage = if (out.isNotBlank()) {
+                        "Sync dispatched for ${target.name}."
+                    } else {
+                        "Checked ${target.name} workspace."
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteProject(id: String) {
+        _uiState.update { state ->
+            val updated = state.projects.filterNot { it.id == id }
+            persistProjects(updated)
+            state.copy(projects = updated, projectStatusMessage = "Removed project from list.")
+        }
+    }
+
+    fun openProjectInTerminal(project: ProjectItem) {
+        val slug = sanitizeSlug(project.name)
+        _uiState.update {
+            it.copy(
+                activeContainerId = "debian-arm64",
+                terminalOutput = (it.terminalOutput + "\n[project] Active: ${project.name} (${project.source} · ${project.branch})\n[project] Local path: ${project.localPath}\n[project] Suggested: cd /root/projects/$slug").takeLast(6000),
+                route = KizunaRoute.TERMINAL
+            )
+        }
+        refreshTelemetry()
+    }
+
+    fun openProjectInChat(project: ProjectItem) {
+        navigate(KizunaRoute.CHAT)
+        val note = if (project.source == "github") {
+            "Loaded project context: ${project.name} (GitHub: ${project.repoUrl}, branch ${project.branch})"
+        } else {
+            "Loaded local project context: ${project.name} (${project.kind}) at ${project.localPath}"
+        }
+        _uiState.update { state ->
+            val sysMsg = ChatMessage(nextMsgId++, "system", note, "PRJ")
+            state.copy(chatMessages = state.chatMessages + sysMsg)
+        }
+    }
+
+    private fun detectProjectKind(name: String, desc: String): String {
+        val hay = "$name $desc".lowercase(java.util.Locale.US)
+        return when {
+            "godot" in hay -> "Godot"
+            "blender" in hay -> "Blender"
+            "rust" in hay || "cpp" in hay || "c++" in hay || "ndk" in hay -> "C++"
+            "python" in hay || "ml" in hay -> "Python"
+            "web" in hay || "react" in hay || "next" in hay -> "Web"
+            else -> "Android"
+        }
     }
 
     fun toggleSkill(name: String) {

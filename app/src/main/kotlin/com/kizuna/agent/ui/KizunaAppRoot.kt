@@ -11,9 +11,11 @@ import com.kizuna.agent.state.KizunaViewModel
 import com.kizuna.agent.ui.avatar.AvatarScreen
 import com.kizuna.agent.ui.chat.ChatScreen
 import com.kizuna.agent.ui.home.LauncherGrid
+import com.kizuna.agent.ui.screens.BotCreatorScreen
 import com.kizuna.agent.ui.screens.BotsSwarmScreen
 import com.kizuna.agent.ui.screens.LabScreen
 import com.kizuna.agent.ui.screens.LuaIdeScreen
+import com.kizuna.agent.ui.screens.ProjectsScreen
 import com.kizuna.agent.ui.screens.RagMemoryScreen
 import com.kizuna.agent.ui.screens.SettingsScreen
 import com.kizuna.agent.ui.screens.SkillsScreen
@@ -84,6 +86,33 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                     state = state,
                     onToggleBot = { viewModel.toggleBot(it) },
                     onAddBot = { name, role, model, online -> viewModel.addBot(name, role, model, online) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.BOT_CREATOR -> BotCreatorScreen(
+                    state = state,
+                    onCreateBot = { name, role, model, online, personality, prompt ->
+                        viewModel.addCustomBot(name, role, model, online, personality, prompt)
+                    },
+                    onSelectActiveBot = { viewModel.selectActiveBot(it) },
+                    onUseInChat = { id ->
+                        viewModel.selectActiveBot(id)
+                        viewModel.navigate(KizunaRoute.CHAT)
+                    },
+                    onToggleBot = { viewModel.toggleBot(it) },
+                    onDeleteBot = { viewModel.deleteBot(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.PROJECTS -> ProjectsScreen(
+                    state = state,
+                    onCreateLocal = { name, kind, desc -> viewModel.createLocalProject(name, kind, desc) },
+                    onCloneGitHub = { url, branch, desc -> viewModel.cloneGitHubProject(url, branch, desc) },
+                    onSyncProject = { viewModel.syncProject(it) },
+                    onOpenTerminal = { viewModel.openProjectInTerminal(it) },
+                    onOpenChat = { viewModel.openProjectInChat(it) },
+                    onDeleteProject = { viewModel.deleteProject(it) },
+                    onDismissStatus = { viewModel.clearProjectStatus() },
                     onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
                 )
 
