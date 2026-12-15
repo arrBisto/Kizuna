@@ -41,6 +41,8 @@ import com.kizuna.agent.ui.theme.OledTextSecondary
 private val skillDescriptions = mapOf(
     "ECC Eval-First Loop" to "Enforces hypothesis → compile/test → critique cycle during System 2 tasks.",
     "ECC Code & Security Review" to "Checks bounds, secrets hygiene, and thread safety before finishing edits.",
+    "ECC AgentShield Scanner" to "Audits hooks, skills, configs, and prompts for secrets, leaks, or unsafe permissions.",
+    "ECC Build-Error Resolver" to "Diagnoses Gradle, Kotlin, C++, and Rust compile failures with minimal surgical fixes.",
     "Blender Rig & GLB Export QA" to "Validates bone orientation, mesh normals, and ARKit shape-key naming.",
     "Godot 4 Headless Scene Check" to "Runs headless CLI verification for broken resource paths and GDScript errors.",
     "SELF_HARNESS AST Re-Indexer" to "Incrementally indexes local Kotlin/C++/Rust symbols into RAG memory.",

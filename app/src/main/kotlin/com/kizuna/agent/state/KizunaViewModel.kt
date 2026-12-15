@@ -88,6 +88,15 @@ data class ChatModelChoice(
     val onlineConfigId: String? = null
 )
 
+data class DiscoveredOfflineModel(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val uriString: String,
+    val sizeBytes: Long,
+    val isUncensored: Boolean
+)
+
 data class ChatMessage(
     val id: Long,
     val role: String, // user | assistant | system
@@ -229,6 +238,13 @@ data class KizunaUiState(
     val reaOutput: String = "REA MCP Bridge & read-only binary inspector ready.",
     val craftQaBusy: Boolean = false,
     val craftQaResult: CraftQaResult? = null,
+    val offlineModelsFolderUri: String? = null,
+    val offlineModelsFolderLabel: String = "Not linked",
+    val discoveredOfflineModels: List<DiscoveredOfflineModel> = emptyList(),
+    val offlineModelsScanning: Boolean = false,
+    val eccStatus: String = "Ready to sync (/opt/ecc)",
+    val eccSyncBusy: Boolean = false,
+    val eccAgentsEnabled: Map<String, Boolean> = defaultEccAgents(),
     val skillToggles: Map<String, Boolean> = defaultSkills()
 )
 
@@ -248,9 +264,21 @@ private fun defaultBots(): List<BotConfig> = listOf(
     BotConfig("cloud_peer", "Cloud Reviewer", "Brokered API Second Opinion", false, true, "vault://deepseek_key", "Concise")
 )
 
+private fun defaultEccAgents(): Map<String, Boolean> = linkedMapOf(
+    "planner" to true,
+    "architect" to true,
+    "tdd-guide" to true,
+    "code-reviewer" to true,
+    "build-error-resolver" to true,
+    "security-reviewer" to true,
+    "AgentShield" to true
+)
+
 private fun defaultSkills(): Map<String, Boolean> = linkedMapOf(
     "ECC Eval-First Loop" to true,
     "ECC Code & Security Review" to true,
+    "ECC AgentShield Scanner" to true,
+    "ECC Build-Error Resolver" to true,
     "Blender Rig & GLB Export QA" to true,
     "Godot 4 Headless Scene Check" to true,
     "SELF_HARNESS AST Re-Indexer" to true,
@@ -297,7 +325,12 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             projects = loadSavedProjects(),
             onlineModels = loadSavedOnlineModels(),
             activeOnlineModelId = prefs.getString("active_online_model_id", null),
-            autoFailoverEnabled = prefs.getBoolean("auto_failover_enabled", true)
+            autoFailoverEnabled = prefs.getBoolean("auto_failover_enabled", true),
+            offlineModelsFolderUri = prefs.getString("offline_models_folder_uri", null),
+            offlineModelsFolderLabel = prefs.getString("offline_models_folder_label", "Not linked") ?: "Not linked",
+            discoveredOfflineModels = loadDiscoveredOfflineModels(),
+            eccStatus = prefs.getString("ecc_status", "Ready to sync (/opt/ecc)") ?: "Ready to sync (/opt/ecc)",
+            eccAgentsEnabled = loadEccAgents()
         )
     )
     val uiState: StateFlow<KizunaUiState> = _uiState.asStateFlow()
@@ -745,6 +778,26 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
+        // Auto-discovered GGUF models from the user's linked offline folder
+        state.discoveredOfflineModels.forEach { dm ->
+            if (dm.isUncensored && !state.allowUncensoredModels) return@forEach
+            val sizeLabel = if (dm.sizeBytes >= 1024L * 1024L * 1024L) {
+                String.format(java.util.Locale.US, "%.1f GB", dm.sizeBytes / (1024f * 1024f * 1024f))
+            } else if (dm.sizeBytes >= 1024L * 1024L) {
+                "${dm.sizeBytes / (1024L * 1024L)} MB"
+            } else "Linked"
+            list.add(
+                ChatModelChoice(
+                    id = dm.id,
+                    name = dm.displayName,
+                    detail = "Linked folder • ${dm.fileName} ($sizeLabel)",
+                    bucket = if (dm.isUncensored) ModelBucket.UNCENSORED_OFFLINE else ModelBucket.OFFLINE,
+                    isOnline = false,
+                    isUncensored = dm.isUncensored
+                )
+            )
+        }
+
         // Standard Offline GGUF models
         list.add(ChatModelChoice("offline_gemma4_e4b", "Gemma 4 E4B", "Local Q4_K_M • Cores 4–7", ModelBucket.OFFLINE, false, false))
         list.add(ChatModelChoice("offline_qwen_coder7b", "Qwen2.5 Coder 7B", "Local Q4_K_M • C++/Rust/Kotlin", ModelBucket.OFFLINE, false, false))
@@ -758,6 +811,203 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         return list
+    }
+
+    private fun loadDiscoveredOfflineModels(): List<DiscoveredOfflineModel> {
+        val raw = prefs.getString("discovered_offline_models_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        DiscoveredOfflineModel(
+                            id = o.optString("id", "local_$i"),
+                            displayName = o.optString("displayName", "GGUF Model"),
+                            fileName = o.optString("fileName", "model.gguf"),
+                            uriString = o.optString("uriString", ""),
+                            sizeBytes = o.optLong("sizeBytes", 0L),
+                            isUncensored = o.optBoolean("isUncensored", false)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistDiscoveredOfflineModels(models: List<DiscoveredOfflineModel>) {
+        val arr = JSONArray()
+        models.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("displayName", m.displayName)
+                    put("fileName", m.fileName)
+                    put("uriString", m.uriString)
+                    put("sizeBytes", m.sizeBytes)
+                    put("isUncensored", m.isUncensored)
+                }
+            )
+        }
+        prefs.edit().putString("discovered_offline_models_json", arr.toString()).apply()
+    }
+
+    private fun loadEccAgents(): Map<String, Boolean> {
+        val defaults = defaultEccAgents().toMutableMap()
+        val raw = prefs.getString("ecc_agents_json", null) ?: return defaults
+        runCatching {
+            val obj = JSONObject(raw)
+            defaults.keys.forEach { key ->
+                if (obj.has(key)) defaults[key] = obj.optBoolean(key, true)
+            }
+        }
+        return defaults
+    }
+
+    fun toggleEccAgent(name: String) {
+        _uiState.update { state ->
+            val updated = state.eccAgentsEnabled.toMutableMap().apply { put(name, !(this[name] ?: true)) }
+            val obj = JSONObject()
+            updated.forEach { (k, v) -> obj.put(k, v) }
+            prefs.edit().putString("ecc_agents_json", obj.toString()).apply()
+            state.copy(eccAgentsEnabled = updated)
+        }
+    }
+
+    fun syncEccRepo() {
+        if (_uiState.value.eccSyncBusy) return
+        _uiState.update { it.copy(eccSyncBusy = true, eccStatus = "Syncing affaan-m/ECC…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cmd = "mkdir -p /opt && if [ -d /opt/ecc/.git ]; then git -C /opt/ecc pull --ff-only; else git clone --depth 1 https://github.com/affaan-m/ECC.git /opt/ecc; fi"
+            val out = runCatching { KizunaNativeBridge.containerExec("debian-arm64", cmd) }.getOrDefault("")
+            val ok = out.contains("Cloning into", true) || out.contains("Already up to date", true) || out.contains("Fast-forward", true)
+            val status = if (ok) "Synced ${nowStamp()} (/opt/ecc)" else "Playbooks active • run sync in Debian Terminal"
+            prefs.edit().putString("ecc_status", status).apply()
+            _uiState.update { it.copy(eccSyncBusy = false, eccStatus = status) }
+        }
+    }
+
+    fun addEccToProjects() {
+        val exists = _uiState.value.projects.any { it.repoUrl.contains("affaan-m/ECC", ignoreCase = true) }
+        if (!exists) {
+            cloneGitHubProject(
+                repoUrl = "https://github.com/affaan-m/ECC.git",
+                branch = "main",
+                description = "Everything Claude Code: agents, skills, hooks & AgentShield"
+            )
+        }
+        navigate(KizunaRoute.PROJECTS)
+    }
+
+    fun linkOfflineModelsFolder(treeUri: android.net.Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                treeUri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val label = treeUri.lastPathSegment?.substringAfter(':')?.ifBlank { "Selected Folder" } ?: "Selected Folder"
+        prefs.edit()
+            .putString("offline_models_folder_uri", treeUri.toString())
+            .putString("offline_models_folder_label", label)
+            .apply()
+        _uiState.update {
+            it.copy(
+                offlineModelsFolderUri = treeUri.toString(),
+                offlineModelsFolderLabel = label
+            )
+        }
+        scanOfflineFolderUri(treeUri)
+    }
+
+    fun rescanOfflineModelsFolder() {
+        val uriStr = _uiState.value.offlineModelsFolderUri ?: return
+        scanOfflineFolderUri(android.net.Uri.parse(uriStr))
+    }
+
+    fun clearOfflineModelsFolder() {
+        prefs.edit()
+            .remove("offline_models_folder_uri")
+            .remove("offline_models_folder_label")
+            .remove("discovered_offline_models_json")
+            .apply()
+        _uiState.update {
+            it.copy(
+                offlineModelsFolderUri = null,
+                offlineModelsFolderLabel = "Not linked",
+                discoveredOfflineModels = emptyList()
+            )
+        }
+    }
+
+    private fun scanOfflineFolderUri(treeUri: android.net.Uri) {
+        _uiState.update { it.copy(offlineModelsScanning = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cr = getApplication<Application>().contentResolver
+            val uncensoredKeywords = listOf("uncensored", "abliterated", "dolphin", "hermes", "mythomax", "unfiltered", "nsfw")
+            val found = mutableListOf<DiscoveredOfflineModel>()
+
+            fun walk(parentDocId: String, depth: Int) {
+                if (depth > 4 || found.size >= 40) return
+                val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+                val projection = arrayOf(
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    android.provider.DocumentsContract.Document.COLUMN_SIZE
+                )
+                runCatching {
+                    cr.query(childrenUri, projection, null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val docId = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: continue
+                            val mime = c.getString(2) ?: ""
+                            val size = if (c.isNull(3)) 0L else c.getLong(3)
+                            if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
+                                walk(docId, depth + 1)
+                            } else if (name.lowercase(java.util.Locale.US).endsWith(".gguf")) {
+                                val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                                val lower = name.lowercase(java.util.Locale.US)
+                                val pretty = name.removeSuffix(".gguf").removeSuffix(".GGUF").replace('_', ' ').replace('-', ' ').trim()
+                                found.add(
+                                    DiscoveredOfflineModel(
+                                        id = "linked_${docId.hashCode()}",
+                                        displayName = pretty.ifBlank { name },
+                                        fileName = name,
+                                        uriString = docUri.toString(),
+                                        sizeBytes = size,
+                                        isUncensored = uncensoredKeywords.any { it in lower }
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            runCatching {
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                walk(rootId, 0)
+            }
+
+            persistDiscoveredOfflineModels(found)
+            _uiState.update { state ->
+                val autoPicked = found.firstOrNull()
+                if (autoPicked != null && !state.selectedChatModelId.startsWith("linked_")) {
+                    prefs.edit()
+                        .putString("selected_chat_model_id", autoPicked.id)
+                        .putString("selected_chat_model_label", autoPicked.displayName)
+                        .apply()
+                }
+                state.copy(
+                    offlineModelsScanning = false,
+                    discoveredOfflineModels = found,
+                    selectedChatModelId = if (autoPicked != null && !state.selectedChatModelId.startsWith("linked_")) autoPicked.id else state.selectedChatModelId,
+                    selectedChatModelLabel = if (autoPicked != null && !state.selectedChatModelId.startsWith("linked_")) autoPicked.displayName else state.selectedChatModelLabel
+                )
+            }
+        }
     }
 
     fun resetSoulMatrix() {
@@ -877,13 +1127,17 @@ class KizunaViewModel(application: Application) : AndroidViewModel(application) 
             val snapshot = _uiState.value
             val activeBot = snapshot.bots.firstOrNull { it.id == snapshot.activeBotId }
             val effort = snapshot.reasoningEffort
+            val activeEcc = snapshot.eccAgentsEnabled.filterValues { it }.keys.joinToString(", ")
             val identityPrompt = buildString {
                 append("You are ${activeBot?.name ?: "KIZUNA"}. ")
                 append("Model=${snapshot.selectedChatModelLabel}. ")
                 append("Role=${activeBot?.role ?: "Main Orchestrator"}. ")
                 append("Archetype=${activeBot?.personality ?: snapshot.telemetry.archetype}. ")
                 append("Reasoning=${effort.label} (${effort.systemHint}) ")
-                append("Temp=${String.format(java.util.Locale.US, "%.2f", snapshot.temperature)}.")
+                append("Temp=${String.format(java.util.Locale.US, "%.2f", snapshot.temperature)}. ")
+                if (activeEcc.isNotBlank()) {
+                    append("ECC_ACTIVE=[$activeEcc].")
+                }
                 if (!activeBot?.systemPrompt.isNullOrBlank()) {
                     append("\nCustom instructions: ${activeBot?.systemPrompt}")
                 }

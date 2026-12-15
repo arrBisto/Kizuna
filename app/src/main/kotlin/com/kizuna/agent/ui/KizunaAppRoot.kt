@@ -103,7 +103,11 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                 )
 
                 KizunaRoute.CHAT -> {
-                    val modelCatalog = remember(state.onlineModels, state.allowUncensoredModels) {
+                    val modelCatalog = remember(
+                        state.onlineModels,
+                        state.allowUncensoredModels,
+                        state.discoveredOfflineModels
+                    ) {
                         viewModel.buildChatModelCatalog()
                     }
                     ChatScreen(
@@ -259,6 +263,12 @@ fun KizunaAppRoot(viewModel: KizunaViewModel) {
                     onResetSoul = { viewModel.resetSoulMatrix() },
                     onResetAllSettings = { viewModel.resetThemeAndSettings() },
                     onTriggerSleep = { viewModel.startSleepRitual() },
+                    onLinkOfflineFolder = { viewModel.linkOfflineModelsFolder(it) },
+                    onRescanOfflineFolder = { viewModel.rescanOfflineModelsFolder() },
+                    onClearOfflineFolder = { viewModel.clearOfflineModelsFolder() },
+                    onSyncEccRepo = { viewModel.syncEccRepo() },
+                    onToggleEccAgent = { viewModel.toggleEccAgent(it) },
+                    onAddEccToProjects = { viewModel.addEccToProjects() },
                     onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
                 )
 
