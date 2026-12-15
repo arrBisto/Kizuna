@@ -1,0 +1,5 @@
+root ::= "{" ws "\"slot\"" ws ":" ws [1-4] "," ws "\"status\"" ws ":" ws status "," ws "\"delta\"" ws ":" ws string "," ws "\"verify\"" ws ":" ws boolean ws "}"
+status ::= "\"done\"" | "\"handoff\"" | "\"blocked\""
+string ::= "\"" ([^"\\] | "\\" .)* "\""
+boolean ::= "true" | "false"
+ws ::= [ \t\n\r]*

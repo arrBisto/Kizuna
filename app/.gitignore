@@ -1,0 +1,7 @@
+/build/
+/.cxx/
+/.externalNativeBuild/
+src/main/rust_core/target/
+src/main/cpp/prebuilt/
+*.apk
+*.aab

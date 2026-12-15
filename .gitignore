@@ -1,0 +1,51 @@
+# Android & Gradle Build Outputs
+.gradle/
+.kotlin/
+/build/
+app/build/
+.build-outputs/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Native C++ (CMake/NDK) & Rust (cargo-ndk) Artifacts
+.externalNativeBuild/
+.cxx/
+app/src/main/rust_core/target/
+app/src/main/cpp/prebuilt/
+
+# Local Environment, Secrets & Signing Keys
+local.properties
+/local.properties
+.env
+.env.local
+debug.keystore
+debug.keystore.base64
+*.jks
+*.keystore
+my-upload-key.jks
+google-services.json
+
+# AI Studio Preview & Runtime Caches
+.android-preview/
+.aistudio/
+*.log
+*.tmp
+
+# IDE & OS Files
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large Runtime Assets / Models / Containers (never commit)
+*.gguf
+*.vrm
+*.snap
+vault.bin
+rag_vectors.bin
+rootfs/
+sandbox_jail/

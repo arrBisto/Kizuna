@@ -1,0 +1,140 @@
+package com.kizuna.agent.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kizuna.agent.state.KizunaRoute
+import com.kizuna.agent.state.KizunaViewModel
+import com.kizuna.agent.ui.avatar.AvatarScreen
+import com.kizuna.agent.ui.chat.ChatScreen
+import com.kizuna.agent.ui.home.LauncherGrid
+import com.kizuna.agent.ui.screens.BotsSwarmScreen
+import com.kizuna.agent.ui.screens.LabScreen
+import com.kizuna.agent.ui.screens.LuaIdeScreen
+import com.kizuna.agent.ui.screens.RagMemoryScreen
+import com.kizuna.agent.ui.screens.SettingsScreen
+import com.kizuna.agent.ui.screens.SkillsScreen
+import com.kizuna.agent.ui.screens.TerminalScreen
+import com.kizuna.agent.ui.screens.VaultGitHubScreen
+import com.kizuna.agent.ui.sleep.SleepScreen
+import com.kizuna.agent.ui.theme.KizunaOledNeonTheme
+import com.kizuna.agent.ui.wizard.FirstBootWizardScreen
+
+@Composable
+fun KizunaAppRoot(viewModel: KizunaViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    KizunaOledNeonTheme(accentPreset = state.accentPreset) {
+        if (state.route != KizunaRoute.LAUNCHER && state.route != KizunaRoute.WIZARD) {
+            BackHandler {
+                viewModel.navigate(KizunaRoute.LAUNCHER)
+            }
+        }
+
+        Crossfade(
+            targetState = state.route,
+            animationSpec = tween(220),
+            label = "kizuna_route"
+        ) { route ->
+            when (route) {
+                KizunaRoute.WIZARD -> FirstBootWizardScreen(
+                    state = state,
+                    onStartSetup = { viewModel.runFirstBootWizard() },
+                    onSkipToLauncher = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.LAUNCHER -> LauncherGrid(
+                    state = state,
+                    onNavigate = { viewModel.navigate(it) },
+                    onSleepClick = { viewModel.navigate(KizunaRoute.SLEEP) }
+                )
+
+                KizunaRoute.CHAT -> ChatScreen(
+                    state = state,
+                    onSend = { viewModel.sendChat(it) },
+                    onToggleMic = { viewModel.toggleDuplexMicLock() },
+                    onNavigate = { viewModel.navigate(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.AVATAR -> AvatarScreen(
+                    state = state,
+                    onToggleMic = { viewModel.toggleDuplexMicLock() },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.BOTS_SWARM -> BotsSwarmScreen(
+                    state = state,
+                    onToggleBot = { viewModel.toggleBot(it) },
+                    onAddBot = { name, role, model, online -> viewModel.addBot(name, role, model, online) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.TERMINAL -> TerminalScreen(
+                    state = state,
+                    onSelectContainer = { viewModel.selectContainer(it) },
+                    onToggleSandboxNetwork = { viewModel.toggleSandboxNetwork() },
+                    onExecCommand = { viewModel.execTerminal(it) },
+                    onOpenWizard = { viewModel.navigate(KizunaRoute.WIZARD) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.SKILLS -> SkillsScreen(
+                    state = state,
+                    onToggleSkill = { viewModel.toggleSkill(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.LUA_PLUGINS -> LuaIdeScreen(
+                    state = state,
+                    plugins = viewModel.allPlugins(),
+                    onEvalLua = { viewModel.evalLua(it) },
+                    onTogglePlugin = { viewModel.togglePlugin(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.RAG_MEMORY -> RagMemoryScreen(
+                    state = state,
+                    onSearchRag = { q, mask -> viewModel.searchRag(q, mask) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.VAULT_GITHUB -> VaultGitHubScreen(
+                    state = state,
+                    onStoreSecret = { alias, secret, pin -> viewModel.storeVaultAlias(alias, secret, pin) },
+                    onStartGitHubOAuth = { viewModel.startGitHubOAuth(it) },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.SENSES_LAB -> LabScreen(
+                    state = state,
+                    onRunMath = { viewModel.runLabMath(it) },
+                    onRunElf = { viewModel.runLabElf(it) },
+                    onRunHex = { viewModel.runLabHex(it) },
+                    onRunNet = { viewModel.runLabNet() },
+                    onToggleMic = { viewModel.toggleDuplexMicLock() },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.SETTINGS -> SettingsScreen(
+                    state = state,
+                    onSelectPreset = { viewModel.setAccentPreset(it) },
+                    onGpuLayersChange = { viewModel.setGpuLayers(it) },
+                    onUnfilteredChange = { viewModel.setUnfilteredSlider(it) },
+                    onSoulAxisChange = { axis, value -> viewModel.setSoulAxis(axis, value) },
+                    onTriggerSleep = { viewModel.startSleepRitual() },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+
+                KizunaRoute.SLEEP -> SleepScreen(
+                    state = state,
+                    onBeginSleep = { viewModel.startSleepRitual() },
+                    onHomeClick = { viewModel.navigate(KizunaRoute.LAUNCHER) }
+                )
+            }
+        }
+    }
+}

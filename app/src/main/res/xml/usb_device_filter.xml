@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB CDC Ethernet / ECM / RNDIS adapters for local device-to-PC diagnostics -->
+    <usb-device class="2" subclass="6" />
+    <usb-device class="2" subclass="13" />
+    <usb-device class="224" subclass="1" protocol="3" />
+    <!-- Common USB-C Gigabit Ethernet chipsets (ASIX, Realtek) -->
+    <usb-device vendor-id="2965" />
+    <usb-device vendor-id="3034" />
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "KIZUNA",
+  "description": "On-device AI agent and hardware-tuned control interface engineered for ASUS ROG Phone 5s.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,23 @@
+[package]
+name = "rog_rust_core"
+version = "3.2.0"
+edition = "2021"
+description = "KIZUNA v3.2 native Rust core: read-only ELF/DWARF inspector, BLAKE3/entropy, and Craft Anything SSIM visual QA"
+
+[lib]
+name = "rog_rust_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+goblin = "0.9"
+object = { version = "0.36", default-features = false, features = ["read", "elf", "dwarf"] }
+blake3 = "1.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
